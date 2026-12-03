@@ -59,7 +59,7 @@
   <section class="tab on" id="tab-states">
     <div class="toggles">
       <label><input type="checkbox" id="t-idle" checked> Idle life</label>
-      <label><input type="checkbox" id="t-mirhair" checked> Left turns: mirror hair too</label>
+      <label><input type="checkbox" id="t-mirhair"> Left turns: mirror hair too</label>
       <label><input type="checkbox" id="t-follow"> Follow pointer</label>
       <label><input type="checkbox" id="t-debug"> Bones</label>
     </div>
@@ -112,7 +112,7 @@ window.demi = { rig, P, beh, driver };
 // ---- query-string hooks (used for screenshots / embedding)
 if (q.has('freeze')) beh.hold = true;
 if (q.has('cpu')) drawWarped.cpu = true;   // old CPU mesh drawing (comparison / no WebGL)
-if (q.get('mirror') === 'face') { setMirrorHair(false); document.getElementById('t-mirhair').checked = false; }   // left turns: mirror the face only
+if (q.get('mirror') === 'all') { setMirrorHair(true); document.getElementById('t-mirhair').checked = true; }   // left turns: mirror the face only
 let fpsN = 0, fpsT = performance.now(), fpsTxt = '';
 if (q.get('idle') === '0') { beh.idleEnabled = false; document.getElementById('t-idle').checked = false; }
 if (q.get('state')) beh.setState(q.get('state'));

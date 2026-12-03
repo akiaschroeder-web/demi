@@ -364,7 +364,7 @@ export function buildNodes(layout) {
   // ---- head (pivot at the neck)
   add({ id: 'head', parent: 'torso', pos: [515, 256] });
   add({ id: 'hair_back', parent: 'head', layer: 'hair_back', pos: [515, 256], z: 1, meta: { root: 110, sway: 0.7 } });
-  add({ id: 'hair_bun', parent: 'head', layer: 'hair_bun', pos: [515, 256], z: 1.5, meta: { root: 110 } });   // behind the face
+  add({ id: 'hair_bun', parent: 'head', layer: 'hair_bun', pos: [515, 256], z: 0.9, meta: { root: 110 } });   // behind the whole head
   add({ id: 'hair_under', parent: 'head', layer: 'hair_under', pos: [515, 256], z: 7.85 });   // behind the neck
   add({ id: 'face_base', parent: 'head', layer: 'face_base', pos: [515, 256], z: 12 });
   add({ id: 'eye_corner', parent: 'head', layer: 'eye_corner', pos: [515, 256], z: 14.1 });   // lash tails: ride the face
@@ -491,7 +491,11 @@ const PERSP_D = 1100;
 // the hair's outline stood still and only the face moved inside it.
 const HEAD_SHIFT = 26;
 const MIRROR_LEFT = true;   // left turns = mirrored right turns (see the driver)
-let MIRROR_HAIR = true;     // with MIRROR_LEFT: mirror the hair, bun and hat too (false: the face only)
+let MIRROR_HAIR = false;
+const BUN_FULL = 21.6;
+// her right side (picture right) is ~44 px slimmer than the bun side, so the mirrored bun sits that much
+// closer to the axis or it floats off the head
+const BUN_R_OFF = 100;   // turn (deg) at which the bun has swung out to where the art draws it    // with MIRROR_LEFT: mirror the hair, bun and hat too (false: the face only)
 export function setMirrorHair(v) { MIRROR_HAIR = v; }
 // how much of the head turns as a solid. A point turns fully unless it is close to the outline, where
 // the turn fades out so the outline stays put. Fading it over the whole head (as before) made the side
@@ -721,6 +725,24 @@ export class DemiDriver {
       N.hair_back.warp = sway(H2.BW, N.hair_back, hs * 0.6);
       N.hair_bun.warp = sway(H2.NW, N.hair_bun, hs * 0.5);
       N.hair_under.warp = H2.UW; N.hat.warp = H2.CW;
+    }
+    // the bun sits at the back of the head: straight on it is hidden right behind it, and it swings out to
+    // the side away from the turn (the left of the picture on a right turn, where the art has it at a full
+    // turn; mirrored to the right on a left turn). It goes by the real turn, not the face's mirror flag,
+    // so passing straight ahead it changes sides while hidden behind the head.
+    {
+      const L = LAYOUT.layers.hair_bun, bx = L.x + L.w / 2 - HP[0], ax = 8;
+      const ya = (P.Head_X * 0.72 + bodyX * 5) * Math.PI / 180;
+      const sv = Math.min(1, Math.abs(Math.sin(ya)) / Math.sin(BUN_FULL * Math.PI / 180));
+      const out = Math.sin(sv * Math.PI / 2);                            // eases out: quick to clear the head
+      const left = ya >= 0, tx = ax + (left ? bx - ax : BUN_R_OFF) * out, sh = HEAD_SHIFT * Math.sin(ya), bs = hs * 0.5;
+      const mirB = !left;
+      N.hair_bun.warp = (x, y) => {
+        const xx = mirB ? 2 * bx - x : x;                                // mirrored about its own centre
+        return [xx + (tx - bx) + sh + bs * 0.3, y];
+      };
+      if (mir && !MIRROR_HAIR) { /* already flipped back into the unmirrored head frame above */ }
+      else if (mir) { N.hair_bun.sx = -1; N.hair_bun.at = [N.hair_bun.at[0] + 16, N.hair_bun.at[1]]; }
     }
     const rb = this.ribbon.step(P.Ribbon_Sway * 8 - P.Body_X * 6 - P.Body_Z * 4, Math.min(dt, 0.05));
     N.ribbon.rot = rb * 0.8;
