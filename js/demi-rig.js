@@ -489,6 +489,7 @@ const PERSP_D = 1100;
 // round it, the whole head (hair, outline and all) travels HEAD_SHIFT*sin(turn) toward the turn. Without it
 // the hair's outline stood still and only the face moved inside it.
 const HEAD_SHIFT = 26;
+const ART_YAW = 8;   // the art's own built-in turn toward the viewer's right, in degrees
 // how much of the head turns as a solid. A point turns fully unless it is close to the outline, where
 // the turn fades out so the outline stays put. Fading it over the whole head (as before) made the side
 // turning toward the viewer stretch ~1.4x and the near eye grow ~28% (a real head: ~8%), so the face
@@ -624,7 +625,13 @@ export class DemiDriver {
     // (Live2D rigs rotate the head at the four corner keys, or the face looks shrunk and stiff there)
     N.head.rot = P.Head_Z * 0.7 - bodyX * 3 + (P.Head_X / 30) * (P.Head_Y / 30) * 6;
     N.head.at = [N.head.at[0], N.head.at[1] + P.Head_Y * 0.12];
-    const yaw = (P.Head_X * 0.72 + bodyX * 5) * Math.PI / 180, pitch = P.Head_Y * 0.5 * Math.PI / 180;
+    // the art is not drawn straight on: it is already turned ~8 deg toward the viewer's right (her
+    // image-left eye is 46 px wide, the other 38). A right turn adds to that; a left turn first has to
+    // undo it, so with the same angle both ways -30 ended with two equal eyes on a face that only slid
+    // sideways (flat cardboard) while +30 looked properly turned. Turning left therefore goes further,
+    // past the straight-on pose by as much as a right turn goes past the art's own angle.
+    const hx = P.Head_X * 0.72 * (P.Head_X < 0 ? 1 + 2 * ART_YAW / 21.6 : 1);
+    const yaw = (hx + bodyX * 5) * Math.PI / 180, pitch = P.Head_Y * 0.5 * Math.PI / 180;
     const { FW, HW, BW, CW, UW, NW } = headModel(yaw, pitch);
     N.hair_under.warp = UW;
     // neck: its own layer, so it stays under the chin: the top follows the chin (turn, tilt, nod)
