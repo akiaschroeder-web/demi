@@ -297,14 +297,15 @@ function drawBlush(ctx, node) {
 }
 
 // Paired-hand sprite (clasped hands) replaces both hands, fitted to the two wrists.
-// drawn with the forearms rising from below; flipped so they hang clasped from arms coming down
-const PAIRS = { clasped: { sprite: 'hands_clasped', a: [16, 102], b: [126, 96], flipY: true } };
+// drawn with the forearms rising from below; flipped so they hang clasped from arms coming down,
+// and mirrored. a/b sit ~10 px up the glove wrists from their ends, so the ends go into the cuffs
+const PAIRS = { clasped: { sprite: 'hands_clasped', a: [23, 93], b: [119, 87], flipY: true, flipX: true } };
 function drawPairedHands(ctx, node, rig) {
   const pr = PAIRS[node.meta.pair || 'clasped'], im = rig.images[pr.sprite];
   if (!im) return;
   const [x1, y1] = rig.nodes.wrist_R.world.apply(0, 0), [x2, y2] = rig.nodes.wrist_L.world.apply(0, 0);
-  const fy = (p) => pr.flipY ? [p[0], im.height - p[1]] : p;
-  const A = fy(pr.a), B = fy(pr.b);
+  const fy = (p) => [pr.flipX ? im.width - p[0] : p[0], pr.flipY ? im.height - p[1] : p[1]];
+  const A = fy(pr.flipX ? pr.b : pr.a), B = fy(pr.flipX ? pr.a : pr.b);   // A: the wrist on screen-left
   const dx = B[0] - A[0], dy = B[1] - A[1];
   const sa = Math.atan2(dy, dx), wa = Math.atan2(y2 - y1, x2 - x1);
   const ref = Math.hypot(rig.nodes.torso.world.a, rig.nodes.torso.world.b) * HAND_K;
@@ -312,6 +313,7 @@ function drawPairedHands(ctx, node, rig) {
   const r = wa - sa, c = Math.cos(r) * k, s = Math.sin(r) * k;
   const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, ax = (A[0] + B[0]) / 2, ay = (A[1] + B[1]) / 2;
   ctx.setTransform(c, s, -s, c, mx - (c * ax - s * ay), my - (s * ax + c * ay));
+  if (pr.flipX) { ctx.translate(im.width, 0); ctx.scale(-1, 1); }
   if (pr.flipY) { ctx.translate(0, im.height); ctx.scale(1, -1); }
   ctx.drawImage(im, 0, 0);
 }
