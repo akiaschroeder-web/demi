@@ -59,6 +59,7 @@
   <section class="tab on" id="tab-states">
     <div class="toggles">
       <label><input type="checkbox" id="t-idle" checked> Idle life</label>
+      <label><input type="checkbox" id="t-mirhair" checked> Left turns: mirror hair too</label>
       <label><input type="checkbox" id="t-follow"> Follow pointer</label>
       <label><input type="checkbox" id="t-debug"> Bones</label>
     </div>
@@ -94,7 +95,7 @@
 </aside>
 <script type="module">
 import { Rig, Mat, loadImages, drawWarped } from './js/rig-runtime.js';
-import { buildNodes, spriteList, loadLayout, DemiDriver, defaultParams, PARAMS, HAND_POSES } from './js/demi-rig.js';
+import { buildNodes, spriteList, loadLayout, DemiDriver, defaultParams, PARAMS, HAND_POSES, setMirrorHair } from './js/demi-rig.js';
 import { DemiBehavior, STATES } from './js/demi-behavior.js';
 
 const q = new URLSearchParams(location.search);
@@ -111,6 +112,7 @@ window.demi = { rig, P, beh, driver };
 // ---- query-string hooks (used for screenshots / embedding)
 if (q.has('freeze')) beh.hold = true;
 if (q.has('cpu')) drawWarped.cpu = true;   // old CPU mesh drawing (comparison / no WebGL)
+if (q.get('mirror') === 'face') { setMirrorHair(false); document.getElementById('t-mirhair').checked = false; }   // left turns: mirror the face only
 let fpsN = 0, fpsT = performance.now(), fpsTxt = '';
 if (q.get('idle') === '0') { beh.idleEnabled = false; document.getElementById('t-idle').checked = false; }
 if (q.get('state')) beh.setState(q.get('state'));
@@ -154,6 +156,7 @@ cv.addEventListener('pointermove', (e) => {
 cv.addEventListener('pointerleave', () => { beh.lookAt = null; });
 document.getElementById('t-follow').onchange = (e) => { if (!e.target.checked) beh.lookAt = null; };
 document.getElementById('t-idle').onchange = (e) => { beh.idleEnabled = e.target.checked; };
+document.getElementById('t-mirhair').onchange = (e) => setMirrorHair(e.target.checked);
 document.getElementById('t-debug').onchange = (e) => { debug = e.target.checked; };
 document.getElementById('t-debug').checked = debug;
 

@@ -367,6 +367,7 @@ export function buildNodes(layout) {
   add({ id: 'hair_bun', parent: 'head', layer: 'hair_bun', pos: [515, 256], z: 1.5, meta: { root: 110 } });   // behind the face
   add({ id: 'hair_under', parent: 'head', layer: 'hair_under', pos: [515, 256], z: 7.85 });   // behind the neck
   add({ id: 'face_base', parent: 'head', layer: 'face_base', pos: [515, 256], z: 12 });
+  add({ id: 'eye_corner', parent: 'head', layer: 'eye_corner', pos: [515, 256], z: 14.1 });   // lash tails: ride the face
   add({ id: 'face', parent: 'head', pos: [515, 256] });
   const F = (d) => add(Object.assign({ parent: 'face' }, d));
   F({ id: 'blush_R', pos: [480, 210], draw: drawBlush, z: 13, meta: { state: {} } });
@@ -490,6 +491,8 @@ const PERSP_D = 1100;
 // the hair's outline stood still and only the face moved inside it.
 const HEAD_SHIFT = 26;
 const MIRROR_LEFT = true;   // left turns = mirrored right turns (see the driver)
+let MIRROR_HAIR = true;     // with MIRROR_LEFT: mirror the hair, bun and hat too (false: the face only)
+export function setMirrorHair(v) { MIRROR_HAIR = v; }
 // how much of the head turns as a solid. A point turns fully unless it is close to the outline, where
 // the turn fades out so the outline stays put. Fading it over the whole head (as before) made the side
 // turning toward the viewer stretch ~1.4x and the near eye grow ~28% (a real head: ~8%), so the face
@@ -661,7 +664,7 @@ export class DemiDriver {
       };
     }
     this.headWarps = { FW, HW, BW, CW };
-    N.face_base.warp = FW; N.hat.warp = CW;
+    N.face_base.warp = FW; N.hat.warp = CW; N.eye_corner.warp = FW; N.eye_corner.grid = 8;
     N.face_base.grid = 18; N.hair_front.grid = 20; N.hair_back.grid = 16; N.hat.grid = 12;
     // small parts ride the face surface and take its local stretch
     for (const id of ['mouth', 'blush_R', 'blush_L']) {
@@ -709,6 +712,16 @@ export class DemiDriver {
     N.hair_front.warp = sway(HW, N.hair_front, hs * 0.9);
     N.hair_back.warp = sway(BW, N.hair_back, hs * 0.6);
     N.hair_bun.warp = sway(NW, N.hair_bun, hs * 0.5); N.hair_bun.grid = 12;
+    // MIRROR_HAIR off: only the face is mirrored on a left turn; the hair, bun and hat are flipped back
+    // (a second flip about the same line) and warped for the real, unmirrored left turn
+    if (mir && !MIRROR_HAIR) {
+      const H2 = headModel((P.Head_X * 0.72 + bodyX * 5) * Math.PI / 180, pitch);
+      for (const id of ['hair_front', 'hair_back', 'hair_bun', 'hair_under', 'hat']) { N[id].sx = -1; N[id].at = [N[id].at[0] + 16, N[id].at[1]]; }
+      N.hair_front.warp = sway(H2.HW, N.hair_front, hs * 0.9);
+      N.hair_back.warp = sway(H2.BW, N.hair_back, hs * 0.6);
+      N.hair_bun.warp = sway(H2.NW, N.hair_bun, hs * 0.5);
+      N.hair_under.warp = H2.UW; N.hat.warp = H2.CW;
+    }
     const rb = this.ribbon.step(P.Ribbon_Sway * 8 - P.Body_X * 6 - P.Body_Z * 4, Math.min(dt, 0.05));
     N.ribbon.rot = rb * 0.8;
     // arms

@@ -177,6 +177,12 @@ for side, (x0, y0, x1, y1) in EYE_BOX.items():
     fillc = np.clip(scol[None, None, :] * shade, 0, 255).astype(np.uint8)
     sclera_img[iris] = fillc[iris]
     save(f"eye_white_{side}", sclera_img, sclera_m, note="sclera + clip mask; iris painted out")
+    # drop specks detached from the lash (a hair-strand tip by the inner corner got picked up: hidden under
+    # the hair at rest, but a stray dark blob once the face is mirrored on a left turn)
+    _ll, _ln = ndi.label(lash_a > 0, structure=np.ones((3, 3)))
+    if _ln > 1:
+        _sz = ndi.sum(lash_a > 0, _ll, range(1, _ln + 1))
+        lash_a = np.where(np.isin(_ll, 1 + np.where(_sz >= 0.2 * _sz.max())[0]), lash_a, 0).astype(lash_a.dtype)
     save(f"upper_lash_{side}", lash_img, lash_a > 0, alpha_src=lash_a, note="upper lash (soft ink), same frame as eye_white")
     save(f"iris_{side}", BGR, iris, note="iris with its own pupil + highlights")
     eye_info[side] = dict(iris_c=[float(ecx), float(ecy)], iris_r=[float(ea / 2), float(eb / 2)])
@@ -401,6 +407,14 @@ _wb = np.clip((_bleft + 1) / 2, 0, 1) * np.clip((252 - YY) / 4, 0, 1) * ~under_h
 _bun_a = _hf_alpha * _wb
 save("hair_bun", hair_img, hf_mask & (_bun_a > 2), alpha_src=_bun_a.astype(np.uint8), note="the bun (back of the head)")
 _hf_alpha = _hf_alpha * (1 - _wb)
+# the lash tails at the eyes' outer corners: dark line art the hair mask picked up. They belong to the eyes,
+# so they get a layer of their own that rides the face (it then mirrors with the face on a left turn)
+_ec = hf_mask & (_hf_alpha > 2) & dil(eye_feat, 9) & (YY < 210) & (((XX > 560) & (Vc < 110)) | ((XX < 470) & (Vc < 70)))
+_ec = dil(_ec, 2) & hf_mask & (_hf_alpha > 2) & dil(eye_feat, 11) & (YY < 212)   # with its light fringe, or that is left behind as a pale outline
+_ec = dil(_ec, 1) & hf_mask & (_hf_alpha > 2)   # one px wider than the hole it leaves, so the two overlap (no seam)
+_ec_a = np.where(_ec, _hf_alpha, 0)
+save("eye_corner", hair_img, _ec, alpha_src=_ec_a.astype(np.uint8), note="lash tails at the eye corners")
+_hf_alpha = np.where(ero(_ec, 2), 0, _hf_alpha)
 save("hair_front", hair_img, hf_mask & (_hf_alpha > 2), alpha_src=_hf_alpha.astype(np.uint8),
      note="bangs, side hair, ribbon tail; extended under the hat")
 # the generated back hair leaves out the bun, which turns away from it
