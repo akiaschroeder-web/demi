@@ -442,13 +442,13 @@ function faceHalfW(y) {
   return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
 }
 const sm01 = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
-const NOSE = [8, -58], CHIN_Z = 20, NOSE_Z = 16;
+const NOSE = [8, -58], CHIN_Z = 6, NOSE_Z = 16;
 // depth of the head: ONE smooth surface for the face and the hair in front of it. A flat-fronted dome
 // across the head (0 at the hair's outline, HEAD_R from the centre line, the same on every row), the chin
 // coming forward toward the bottom, and the nose. Depth that changed from row to row (following the
 // measured outline of the face) bent straight lines into waves on a turn, and face and hair, with depths
 // of their own, slid against each other; one low-frequency field moves the head as a solid.
-const HEAD_R = 108, HEAD_Z = 66, HEAD_P = 2.6, CHIN_W = 72;
+const HEAD_R = 108, HEAD_Z = 66, HEAD_P = 2, CHIN_W = 72;
 function domeZ(x, y) {
   const u = Math.abs(x - FACE_AXIS(y)) / HEAD_R;
   return u >= 1 ? 0 : HEAD_Z * (1 - Math.pow(u, HEAD_P));
@@ -477,14 +477,18 @@ function hairBackZ(x, y) { return -0.5 * skullZ(x, y) - 6; }
 // gone away a little smaller ("narrower at the back, wider at the front", the Live2D rule for every
 // part of an X/Y turn). Scaled relative to the rest pose, so the front view is unchanged.
 const PERSP_D = 1100;
+// The head turns about the neck, which is behind the middle of the skull: so as well as the face wrapping
+// round it, the whole head (hair, outline and all) travels HEAD_SHIFT*sin(turn) toward the turn. Without it
+// the hair's outline stood still and only the face moved inside it.
+const HEAD_SHIFT = 26;
 function turn3(x, y, z, a, b) {
   const cx = 8, cy = -84, dx = x - cx;
   let r = Math.hypot(dx, z), th = Math.atan2(dx, z);
   th += a * Math.abs(Math.cos(th));
-  const X = r * Math.sin(th), Z = r * Math.cos(th), dy = y - cy;
+  const X = r * Math.sin(th) + HEAD_SHIFT * Math.sin(a), Z = r * Math.cos(th), dy = y - cy;
   r = Math.hypot(dy, Z); let ps = Math.atan2(dy, Z);
   ps += b * Math.abs(Math.cos(ps));
-  const Y = r * Math.sin(ps), Z2 = r * Math.cos(ps);
+  const Y = r * Math.sin(ps) + HEAD_SHIFT * 0.5 * Math.sin(b), Z2 = r * Math.cos(ps);
   const k = (PERSP_D - z) / (PERSP_D - Z2);
   return [cx + X * k, cy + Y * k];
 }

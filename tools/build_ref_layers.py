@@ -358,7 +358,12 @@ hf_mask = hair_front | under_hat
 _nd = np.minimum(np.abs(XX - NECK_X[0]), np.abs(XX - NECK_X[1]))
 _uw = np.clip((16 - _nd) / 8, 0, 1) * np.clip((YY - 238) / 6, 0, 1) * np.clip((292 - YY) / 8, 0, 1)
 _uw = _uw * (hair_front & below_jaw)
-hair_under = _uw > 0.02
+# the split itself is steep (about 2 px): a wide soft split left both halves see-through, and once the
+# chin swings the front half's faded strands read as smoke over the neck. The back half starts a little
+# earlier so nothing opens up between them in the front view.
+_wu = np.clip((_uw - 0.3) / 0.2, 0, 1)
+_wf = 1 - np.clip((_uw - 0.5) / 0.2, 0, 1)
+hair_under = _wu > 0.02
 # where the hair was cut away from the face the edge is a 1-px stair-step that a turn drags across bare skin
 # (it reads as a smudge). Redraw it as a smooth anti-aliased contour (a blurred, re-thresholded mask) and
 # give it a slightly darker rim, like the line work along a drawn lock of hair
@@ -383,8 +388,8 @@ _hl, _hn = ndi.label(hair_front)
 _hs = ndi.sum(np.ones_like(_hl), _hl, range(1, _hn + 1))
 hair_front &= np.isin(_hl, 1 + np.where(_hs >= 20)[0])
 hf_mask = hair_front | under_hat
-save("hair_under", hair_img, hair_under, alpha_src=(F[..., 3] * _uw).astype(np.uint8), note="strands behind the neck")
-_hf_alpha = _hf_alpha * (1 - _uw)
+save("hair_under", hair_img, hair_under, alpha_src=(F[..., 3] * _wu).astype(np.uint8), note="strands behind the neck")
+_hf_alpha = _hf_alpha * _wf
 save("hair_front", hair_img, hf_mask & (_hf_alpha > 2), alpha_src=_hf_alpha.astype(np.uint8),
      note="bangs, side hair, bun, ribbon tail; extended under the hat")
 sil = ndi.binary_fill_holes(dil(hair_front | face_full | under_hat, 2)) & ~ero(hat_m, 6)
