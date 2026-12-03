@@ -429,14 +429,17 @@ function sphereWarp(C, Rx, Ry, yaw, pitch, minK = 0.35) {
 //     flat drawing read as a turning solid.
 // Nodding (pitch) is the same about a horizontal axis.
 const FACE_AXIS = (y) => 8 - 4 * Math.max(0, Math.min(1, (y + 42) / 48));   // face centre line (art leans a little)
-const FACE_W = [[-200, 56], [-170, 66], [-130, 76], [-100, 79], [-60, 79], [-40, 66], [-20, 47], [-2, 24], [9, 4], [20, 1]];
+// half-width of the face's outline per head-local row (measured from the art; the ears and the skin
+// under the side hair are left out so the cheek-to-jaw line is one smooth curve), Catmull-Rom between
+const FACE_W = [[-230, 40], [-200, 56], [-170, 67], [-130, 76], [-100, 79], [-75, 78], [-55, 72], [-38, 60], [-22, 47], [-8, 31], [3, 13], [12, 2], [24, 1]];
 function faceHalfW(y) {
-  if (y <= FACE_W[0][0]) return FACE_W[0][1];
-  for (let i = 1; i < FACE_W.length; i++) if (y <= FACE_W[i][0]) {
-    const [y0, w0] = FACE_W[i - 1], [y1, w1] = FACE_W[i], t = (y - y0) / (y1 - y0);
-    return w0 + (w1 - w0) * t;
-  }
-  return 1;
+  const P = FACE_W, n = P.length;
+  if (y <= P[0][0]) return P[0][1];
+  if (y >= P[n - 1][0]) return P[n - 1][1];
+  let i = 1; while (P[i][0] < y) i++;
+  const p0 = P[Math.max(0, i - 2)][1], p1 = P[i - 1][1], p2 = P[i][1], p3 = P[Math.min(n - 1, i + 1)][1];
+  const t = (y - P[i - 1][0]) / (P[i][0] - P[i - 1][0]), t2 = t * t, t3 = t2 * t;
+  return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
 }
 const sm01 = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 const NOSE = [8, -58], CHIN_Z = 42;
@@ -458,7 +461,9 @@ function skullZ(x, y) {
 // the hair's own outline beside it (side locks hang at the side of the head and hardly travel)
 function hairFrontZ(x, y) {
   const w = faceHalfW(y), d = Math.abs(x - FACE_AXIS(y));
-  const zf = faceZ(Math.max(-w, Math.min(w, x - FACE_AXIS(y))) + FACE_AXIS(y), y) + 8;
+  // over the face it lies on the skin: a few px proud in the middle (bangs), flush at the cheeks so
+  // the locks lying on them stay put instead of sliding off and uncovering the skin beneath
+  const u = Math.min(1, d / w), zf = faceZ(Math.max(-w, Math.min(w, x - FACE_AXIS(y))) + FACE_AXIS(y), y) + 8 * (1 - u * u);
   if (d <= w) return zf;
   const out = y - SK.c[1] > 0 ? 0 : -20 * sm01((SK.c[1] - y) / 70);   // the bun sits behind
   return zf + (out - zf) * sm01((d - w) / 26);
@@ -484,7 +489,10 @@ function headModel(a, b) {
     const t = sm01((BRIM_Y + 16 - y) / 28);
     return turn3(x, y, hairFrontZ(x, y) * (1 - t) + hatZ(x) * t, a, b);
   };
-  const BW = (x, y) => turn3(x, y, hairBackZ(x, y), a, b);
+  const BW = (x, y) => {                                            // under the hat it rides with the hat
+    const t = sm01((BRIM_Y + 30 - y) / 40);
+    return turn3(x, y, hairBackZ(x, y) * (1 - t) + hatZ(x) * t, a, b);
+  };
   const CW = (x, y) => turn3(x, y, hatZ(x), a, b);
   const UW = (x, y) => turn3(x, y, -14, a, b);                       // strands behind the neck
   return { FW, HW, BW, CW, UW };
@@ -547,11 +555,13 @@ export class DemiDriver {
     // body: lean + a cylindrical turn of the torso (Body_X) with the hips following at half strength
     N.root.at = [N.root.base.at[0], N.root.base.at[1] + P.Body_Y * -14];
     N.body.rot = P.Body_Z * 3;
-    N.torso.rot = P.Body_X * 1.5;
-    N.torso.at = [N.torso.base.at[0] + P.Body_X * 3, N.torso.base.at[1] + P.Breathing * -1.5];
+    // the shoulders follow a head turn a little (a person never turns only the neck)
+    const bodyX = P.Body_X + P.Head_X / 30 * 0.25;
+    N.torso.rot = bodyX * 1.5;
+    N.torso.at = [N.torso.base.at[0] + bodyX * 3, N.torso.base.at[1] + P.Breathing * -1.5];
     N.torso.sy = 1 + P.Breathing * 0.008;
     N.torso.sx = 1 - P.Breathing * 0.003;
-    const by = P.Body_X * 12 * Math.PI / 180;
+    const by = bodyX * 12 * Math.PI / 180;
     // a cylinder a little wider than the jacket: the front panel travels with the turn and the far
     // side's trim keeps some width instead of piling up against a fixed outline
     const TW = sphereWarp([0, -170], 165, 900, by, 0, 0.8);        // torso-local cylinder (axis at x = 512)
@@ -561,9 +571,9 @@ export class DemiDriver {
     N.ribbon.sx = stretch(TW, N.ribbon.base.at)[0];
     for (const id of ['thigh_R', 'thigh_L']) N[id].at = PW(...N[id].at);
     // head: tilt (rotation) + turn (spherical warp on every head layer)
-    N.head.rot = P.Head_Z * 0.7 - P.Body_X * 3;
+    N.head.rot = P.Head_Z * 0.7 - bodyX * 3;
     N.head.at = [N.head.at[0], N.head.at[1] + P.Head_Y * 0.12];
-    const yaw = (P.Head_X + P.Body_X * 6) * Math.PI / 180, pitch = P.Head_Y * 0.6 * Math.PI / 180;
+    const yaw = (P.Head_X * 0.72 + bodyX * 5) * Math.PI / 180, pitch = P.Head_Y * 0.5 * Math.PI / 180;
     const { FW, HW, BW, CW, UW } = headModel(yaw, pitch);
     N.hair_under.warp = UW;
     // neck: its own layer, so it stays under the chin: the top follows the chin (turn, tilt, nod)

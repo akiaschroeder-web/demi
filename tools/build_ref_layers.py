@@ -217,8 +217,13 @@ for _x in range(Ww):
     if len(_ys): jaw_y[_x] = _ys.max()
 _cols = np.where(jaw_y >= 0)[0]
 _xl, _xr = _cols.min(), _cols.max()
-jaw_y[:_xl] = jaw_y[_xl]; jaw_y[_xr + 1:] = jaw_y[_xr]
 jaw_y = np.round(ndi.median_filter(jaw_y.astype(float), 5)).astype(int)
+# beyond the drawn ends the jaw continues up toward the ears (under the hair), so a turn that uncovers
+# it shows a jaw line running on, not a flat shelf
+_sl, _sr = (jaw_y[_xl + 6] - jaw_y[_xl]) / 6.0, (jaw_y[_xr] - jaw_y[_xr - 6]) / 6.0
+for _x in range(0, _xl): jaw_y[_x] = max(200, int(round(jaw_y[_xl] - _sl * 1.4 * (_xl - _x))))
+for _x in range(_xr + 1, Ww): jaw_y[_x] = max(200, int(round(jaw_y[_xr] + _sr * 1.4 * (_x - _xr))))
+_xl = int(np.where(jaw_y > 202)[0].min()); _xr = int(np.where(jaw_y > 202)[0].max())
 below_jaw = YY > jaw_y[None, :].repeat(Hh, 0)
 face_full &= ~(below_jaw & ~dil(~below_jaw, 1))
 face_alpha = (np.clip(cv2.GaussianBlur((~below_jaw).astype(np.float32), (0, 0), 0.7) * 2 - 0.5, 0, 1) * 255).astype(np.uint8)
@@ -236,8 +241,47 @@ _w = (known & ~dil(eye_feat, 4)).astype(np.float32)
 local = cv2.GaussianBlur(base.astype(np.float32) * _w[..., None], (0, 0), 7) / np.maximum(cv2.GaussianBlur(_w, (0, 0), 7), 1e-3)[..., None]
 lid = cv2.GaussianBlur(dil(eye_feat, 2).astype(np.float32), (0, 0), 2)[..., None] * 0.7
 base = np.clip(base * (1 - lid) + local * lid, 0, 255).astype(np.uint8)
+# skin under the hair: the fill above smears the bangs' cast shadows and stray line bits into blotches,
+# which show as soon as a head turn slides the hair across. Replace it with a smooth field of the clean,
+# lit skin (a wide normalised blur), shaded only a touch toward the hairline. Its outer edge fades out
+# instead of ending on the straight sides of the polygon.
+_under = face_full & ~face_vis
+# above the eyes there is no line work on the face: strand edges and tips of the bangs that the face
+# mask caught go too (they belong to the hair and would be left behind when it moves)
+_eye_top = min(e["iris_c"][1] - 2.2 * e["iris_r"][1] for e in eye_info.values())
+_under |= face_vis & ~zone & ~skin_c & (YY < _eye_top)
+_under |= dil(face_vis & (Vc < 165) & ~dil(eye_feat, 3) & (YY < 192), 1) & face_vis & ~zone   # bang tips over the face
+_lit = known
+_wl = _lit.astype(np.float32)
+_smooth = cv2.GaussianBlur(BGR.astype(np.float32) * _wl[..., None], (0, 0), 14) / np.maximum(cv2.GaussianBlur(_wl, (0, 0), 14), 1e-3)[..., None]
+_smooth[cv2.GaussianBlur(_wl, (0, 0), 14) < 1e-3] = skin_col
+_dvis = ndi.distance_transform_edt(~(face_vis & ~_under))
+_shade = 1 - 0.12 * np.clip(_dvis / 10, 0, 1)
+_fill = np.clip(_smooth * _shade[..., None], 0, 255)
+_bw = np.clip(_dvis / 3, 0, 1)[..., None]                  # blend from the real skin over 3 px
+base = np.where(_under[..., None], base * (1 - _bw) + _fill * _bw, base).astype(np.uint8)
+_din = ndi.distance_transform_edt(face_full)
+_edge_a = np.where(face_vis, 255, np.clip(_din / 6, 0, 1) * 255).astype(np.uint8)
 base[below_jaw] = np.median(BGR[_jd], axis=0)          # the soft edge under the jaw fades in line colour, not skin
-save("face_base", base, face_full, alpha_src=np.minimum(np.where(face_vis, F[..., 3], 255), face_alpha).astype(np.uint8),
+# a clean jaw line: the drawn one is ragged where hair strands cross it, which a head turn stretches.
+# Repaint a smooth anti-aliased stroke along a smoothed jaw curve (skin above it continued down first)
+_line_col = np.median(BGR[_jd], axis=0)
+_jf = ndi.gaussian_filter1d(jaw_y.astype(float), 2.5)
+_slope = np.gradient(_jf)
+_jx0, _jx1 = _xl, _xr
+for _x in range(_jx0, _xr + 1):
+    _y0 = int(_jf[_x] - 6)
+    if _y0 < 0: continue
+    src = base[_y0, _x].astype(np.float32)
+    for _y in range(_y0 + 1, int(_jf[_x] + 4)):
+        dp = (_y - (_jf[_x] - 1.0)) / np.sqrt(1 + _slope[_x] ** 2)      # perpendicular distance to the stroke centre
+        La = np.clip(1.6 - abs(dp) / 0.9, 0, 1)
+        skin_px = src if _y < _jf[_x] - 0.5 else base[_y, _x].astype(np.float32)
+        base[_y, _x] = np.clip(skin_px * (1 - La) + _line_col * La, 0, 255).astype(np.uint8)
+_jaw_a = np.clip(_jf[None, :] + 0.6 - YY, 0, 1)
+face_alpha = np.minimum(face_alpha, np.where((XX >= _jx0) & (XX <= _jx1), _jaw_a * 255, 255)).astype(np.uint8)
+face_full |= (YY <= _jf[None, :] + 1) & (XX >= _jx0) & (XX <= _jx1) & dil(face_full, 2)
+save("face_base", base, face_full, alpha_src=np.minimum(np.minimum(np.where(face_vis, F[..., 3], 255), face_alpha), _edge_a).astype(np.uint8),
      note="face with eyes/brows/mouth removed; skin continued under hair")
 
 # hair: front = everything in the head that is not face or hat; back = generated silhouette
@@ -249,16 +293,28 @@ hair_front &= ~neck_zone                       # the shadowed neck under the chi
 _op = cv2.morphologyEx(hair_front.astype(np.uint8), cv2.MORPH_OPEN, np.ones((4, 4), np.uint8)) > 0
 hair_front &= ~(dil(face_vis, 3) & ~_op)
 hair_img = BGR.copy()
+# the hair's edge pixels against the face are part skin colour; once a turn slides the hair over something
+# else they show as a pale fringe, so the edge band takes its colour from the hair just inside it
+_band = hair_front & dil(face_vis, 2)
+hair_img = fill_from(hair_img, hair_front & ~_band, _band, 3)
 under_hat = hat_m & ~ero(hat_m | ~hat_zone, 0) | (hat_m & dil(hair_front, 14))
 hair_dark = np.array([42, 46, 70])                 # BGR dark brown
 hair_img[under_hat] = hair_dark
 hf_mask = hair_front | under_hat
 # the dark strands seen between the side locks and the neck hang BEHIND the neck: their own layer, drawn
 # under it, so a head turn that uncovers the side of the neck doesn't drag them across it
-hair_under = hair_front & below_jaw & (YY > 234) & (YY < 284) & (((XX >= 462) & (XX <= 492)) | ((XX >= 538) & (XX <= 578)))
-hf_mask = hf_mask & ~hair_under
-save("hair_under", hair_img, hair_under, alpha_src=F[..., 3], note="strands behind the neck")
-save("hair_front", hair_img, hf_mask, alpha_src=np.where(hair_front, F[..., 3], 255).astype(np.uint8),
+# (only the strands hugging the neck: within ~14 px of its sides, below the jaw; a soft split so no
+# straight cut shows in the locks)
+_nd = np.minimum(np.abs(XX - NECK_X[0]), np.abs(XX - NECK_X[1]))
+_uw = np.clip((16 - _nd) / 8, 0, 1) * np.clip((YY - 238) / 6, 0, 1) * np.clip((292 - YY) / 8, 0, 1)
+_uw = _uw * (hair_front & below_jaw)
+hair_under = _uw > 0.02
+# soft (anti-aliased) edge where the hair was cut away from the face, instead of a 1-bit stair-step
+_soft = np.clip(cv2.GaussianBlur(hair_front.astype(np.float32), (0, 0), 0.8) * 2 - 0.35, 0, 1)
+_hf_alpha = np.where(hair_front, np.minimum(F[..., 3], _soft * 255), 255).astype(np.float32)
+save("hair_under", hair_img, hair_under, alpha_src=(F[..., 3] * _uw).astype(np.uint8), note="strands behind the neck")
+_hf_alpha = _hf_alpha * (1 - _uw)
+save("hair_front", hair_img, hf_mask & (_hf_alpha > 2), alpha_src=_hf_alpha.astype(np.uint8),
      note="bangs, side hair, bun, ribbon tail; extended under the hat")
 sil = ndi.binary_fill_holes(dil(hair_front | face_full | under_hat, 2)) & ~ero(hat_m, 6)
 back = np.zeros_like(BGR); back[:] = hair_dark
