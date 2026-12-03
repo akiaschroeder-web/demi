@@ -94,13 +94,14 @@
 </aside>
 <script type="module">
 import { Rig, Mat, loadImages } from './js/rig-runtime.js';
-import { buildNodes, spriteList, DemiDriver, defaultParams, PARAMS, HAND_POSES } from './js/demi-rig.js';
+import { buildNodes, spriteList, loadLayout, DemiDriver, defaultParams, PARAMS, HAND_POSES } from './js/demi-rig.js';
 import { DemiBehavior, STATES } from './js/demi-behavior.js';
 
 const q = new URLSearchParams(location.search);
 const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
-const images = await loadImages(spriteList(), './assets');
-const rig = new Rig(buildNodes(), images);
+const layout = await loadLayout('./assets');
+const images = await loadImages(spriteList(layout), './assets');
+const rig = new Rig(buildNodes(layout), images);
 const driver = new DemiDriver(rig);
 const P = defaultParams();
 const beh = new DemiBehavior(P);
@@ -129,9 +130,9 @@ function frame(now) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, cv.width, cv.height);
   const zoom = +(q.get('zoom') || 1);
-  const modelH = 900;                                   // hat top → boot soles, body units
-  const s = Math.min(cv.height * 0.96 / modelH, cv.width * 0.92 / 380) * zoom;
-  const focus = q.has('focus') ? +q.get('focus') : 40;  // body-unit y to center (-300 ≈ face)
+  const modelH = 1530, modelW = 780;                    // hat top → boot soles, glove to glove (frame px)
+  const s = Math.min(cv.height * 0.97 / modelH, cv.width * 0.94 / modelW) * zoom;
+  const focus = q.has('focus') ? +q.get('focus') : 0;   // frame-px y offset from centre to look at (-590 ≈ face)
   const rootM = new Mat(s, 0, 0, s, cv.width / 2, cv.height / 2 - focus * s);
   rig.render(ctx, rootM, { debug });
   document.getElementById('badge').textContent = beh.state;

@@ -1,9 +1,13 @@
 # Demi — 2D puppet rig
 
-Demi, the mobile assistant avatar, assembled from the two generated asset sheets
-following the *Demi — 2D Character Assembly and Animation Guide*. She is a modular
-2D puppet: separate sprites in a parent/child skeleton, driven by normalized
-parameters, with an idle/behavior layer on top.
+Demi, the mobile assistant avatar, assembled following the *Demi — 2D Character
+Assembly and Animation Guide*. She is a modular 2D puppet: separate sprites in a
+parent/child skeleton, driven by normalized parameters, with an idle/behavior layer on top.
+
+The body, head, hair, hat, face, eyes, brows, arms, gloves, legs and boots are cut
+directly from her A-pose reference (`source/demi_apose.png`), so the rest pose is the
+drawing itself. Pieces the drawing doesn't contain (open mouths, extra hand poses,
+clasped hands) come from the two generated asset sheets.
 
 Open `index.html` through any static web server. ES modules don't load from
 `file://`. The page has four tabs:
@@ -17,17 +21,32 @@ Open `index.html` through any static web server. ES modules don't load from
 
 | Path | What |
 | --- | --- |
-| `source/` | The original reference and two sheets (input) |
+| `source/` | The A-pose reference, the character reference and the two sheets (input) |
+| `tools/cut_apose.py` | Cuts the figure out of the A-pose image → `build/apose_full.png` |
+| `tools/build_ref_layers.py` | Splits the A-pose into puppet layers → `assets/ref/*.png` + `layers.json` |
+| `tools/recompose.py` | Re-stacks the layers in draw order to check the cut |
 | `tools/segment.py` | Background/piece segmentation (flood-fill from the border; outlines block it) |
 | `tools/extract_raw.py` | Stage 1: every piece → `build/raw/*.png` (halo peel + anti-aliased edge) |
 | `tools/build_assets.py` | Stage 2: naming, cleanup, splits, reconstruction → `assets/*.png` + `manifest.json` |
-| `assets/` | 173 rig-ready transparent PNGs |
+| `assets/ref/` | 30 layers from the A-pose, each with its frame position in `layers.json` |
+| `assets/` | Sheet pieces (mouth shapes, hand poses, …) |
 | `js/rig-runtime.js` | Generic skeletal sprite renderer (Canvas 2D, no dependencies) |
 | `js/demi-rig.js` | Demi's hierarchy, parameters, drivers, eyes, mouth, hand library |
 | `js/demi-behavior.js` | Idle life, behavioral states, gestures, lip sync |
 | `tools/shoot.cjs`, `tools/test_speech.cjs` | Headless Playwright screenshot / smoke test |
 
-Rebuild the assets with `python3 tools/extract_raw.py && python3 tools/build_assets.py`. This needs `opencv-python-headless`, `scipy` and `numpy`.
+Rebuild the layers with `python3 tools/cut_apose.py && python3 tools/build_ref_layers.py`, and the sheet pieces with `python3 tools/extract_raw.py && python3 tools/build_assets.py`. This needs `opencv-python-headless`, `scipy` and `numpy`.
+
+## Layers cut from the A-pose (`build_ref_layers.py`)
+
+Every layer keeps the coordinates it had in the 1024 × 1536 drawing, so the rig's pivots are the joints' real positions.
+
+- **Edges**: the cut-out kept a few pixels of background glow outside the line art. Those are peeled off by comparing each edge pixel with the background colour next to it; the dark outline stops the peel.
+- **Head**: `face_base` has the eyes, brows and mouth removed and the skin continued under the bangs. `hair_front` holds the bangs, side hair, bun and ribbon tail, extended under the hat. `hair_back` is a generated silhouette that fills gaps when the hair sways.
+- **Eyes**: each eye is split into `eye_white` (sclera and clip mask), `iris` (her own pupil and highlights), `upper_lash` and a generated `eye_closed`.
+- **Arms**: cut at the shoulder seam into `upper_arm`, `forearm` (sleeve and cuff) and `hand` (her glove, extended up under the cuff). The jacket's shoulder sockets are filled so the shoulder never shows a hole when the arm moves.
+- **Torso**: the bell and tie are lifted into `ribbon` so they can sway; the neck continues up behind the chin.
+- **Legs**: `pelvis`, `thigh`, `shin` and `boot` for each side; the trousers are continued under the jacket hem.
 
 ## Naming
 
@@ -66,28 +85,26 @@ The sheets are source artwork, not atlases. These fixes are in `build_assets.py`
 ```
 root ─ body ─┬─ pelvis ─┬─ thigh_R ─ shin_R ─ boot_R
              │          └─ thigh_L ─ shin_L ─ boot_L
-             └─ torso ─┬─ jacket, ribbon, neck
-                       ├─ shoulder_R ─ upper_arm_R ─ forearm_R ─┬─ cuff_R
-                       │                                       └─ wrist_R ─ hand_R
+             └─ torso ─┬─ ribbon
+                       ├─ shoulder_R ─┬─ upper_arm_R
+                       │              └─ forearm_R ─ wrist_R ─ hand_R
                        ├─ shoulder_L … (mirrored)
                        ├─ hands_pair   (clasped sprite, fitted to both wrists)
-                       └─ head ─┬─ hair_rear_gathered, hair_back, ears, head_base
-                                ├─ face ─ blush, nose, eye_R/L, brow_R/L, mouth
-                                └─ hair_side_R/L, hair_bangs_main, hat
+                       └─ head ─┬─ hair_back, face_base
+                                ├─ face ─ blush, eye_R/L, brow_R/L, mouth
+                                └─ hair_front, hat
 ```
 
-- **Draw order**: each node has a `z` following the guide's 18-step order. Some poses change it: `Arm_Front_*` = `front` / `face` / `back` (the thinking pose puts the hand in front of the face), and an ear moves behind the head when she turns away.
+- **Draw order**: each node has a `z` following the guide's order. `Arm_Front_*` = `front` / `face` / `back` changes it per pose (the thinking pose puts the hand in front of the face).
 - **Eyes**: each eye renders into an offscreen canvas.
-  - The iris, pupil and highlights are drawn `source-atop` the sclera, which acts as the clip mask.
-  - The eyelid erases from the top along the *actual* lash curve as it descends, and the lash layer moves with it.
-  - Below 12% openness the dedicated closed-eye art is used, flipped for happy `^ ^` eyes.
+  - The iris is drawn `source-atop` the sclera, which acts as the clip mask, so gaze never leaves the eye.
+  - The eyelid erases from the top along the *actual* lash curve as it descends, and the lash moves with it.
+  - Below 12% openness the closed-eye art is used, flipped for happy `^ ^` eyes.
   - Each eye has its own openness, so winks and squints work.
-- **Mouth**: there are two systems, switched with `Mouth_Mode`.
-  - `sprite` (default) picks one of the 19 premade shapes from openness, form, width and roundness.
-  - `modular` clips the cavity, teeth and tongue to a parametric lip shape.
-- **Hands**: hands are swapped sprites with a shared wrist anchor and a per-sprite finger direction, so the wrist never jumps when the pose changes. When both hands are `clasped`, the individual hands and cuffs hide and the paired sprite is fitted between the two wrists.
-- **Head turn**: a 2.5D effect. Face layers shift by depth, the far eye and brow narrow, and the ears move.
-- **Secondary motion**: hair and the ribbon use damped springs that lag behind head and body motion.
+- **Mouth**: her own closed smile is used for smiling; the other shapes are the sheet's 19 premade mouths, scaled to her face. `Mouth_Mode` = `modular` switches to cavity, teeth and tongue clipped to a parametric lip shape.
+- **Hands**: `resting` is her own glove. Other poses are swapped sheet sprites anchored at the wrist inside the cuff, so the wrist never jumps. When both hands are `clasped`, the paired sprite is fitted between the two wrists.
+- **Head turn**: a 2.5D effect. Face layers shift by depth and the far eye and brow narrow.
+- **Secondary motion**: hair sways by shearing the hair layers (crown fixed, tips moving most) on a damped spring; the bell ribbon swings on its own spring.
 
 ## Parameters (guide §20)
 
@@ -116,10 +133,11 @@ A negative `Elbow_Bend` swings the forearm outward and up, which is used for wav
 
 ```js
 import { Rig, Mat, loadImages } from './js/rig-runtime.js';
-import { buildNodes, spriteList, DemiDriver, defaultParams } from './js/demi-rig.js';
+import { buildNodes, spriteList, loadLayout, DemiDriver, defaultParams } from './js/demi-rig.js';
 import { DemiBehavior } from './js/demi-behavior.js';
 
-const rig = new Rig(buildNodes(), await loadImages(spriteList(), './assets'));
+const layout = await loadLayout('./assets');
+const rig = new Rig(buildNodes(layout), await loadImages(spriteList(layout), './assets'));
 const driver = new DemiDriver(rig), P = defaultParams(), demi = new DemiBehavior(P);
 // per frame:
 demi.update(dt); driver.apply(P, dt); rig.render(ctx, new Mat(s, 0, 0, s, cx, cy));
@@ -132,7 +150,7 @@ The node and parameter structure maps directly onto Spine or Live2D if you move 
 
 ## Known limitations
 
-- The art is front-facing. The back and side jacket, trousers and boot views are extracted and named but not yet wired into an alternate turnaround rig.
-- The arm and forearm sleeves are stretched lengthwise (the sheet's segments are stubbier than the reference). The cuff and hands are not stretched.
-- Faint ear shading remains at the temples of `head_base`; the side hair covers it in the default pose.
-- Some generated hand poses have no true opposite-hand drawing, so they use mirrored art (guide §14).
+- The art is front-facing. The back and side views on the sheets are extracted and named but not wired into a turnaround rig.
+- Extra hand poses and open mouths are sheet art, so their drawing style is slightly different from the A-pose.
+- When the head tilts far, the skin painted in under the bangs can show as a slightly flat patch.
+- A raised arm shows the filled shoulder socket's straight edge; the default poses keep it covered.

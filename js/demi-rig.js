@@ -1,15 +1,17 @@
-// Demi's puppet: node hierarchy, parameter set and parameter → transform drivers.
-// Units are Sheet-2 pixels ("body units"). The head subtree is authored in
-// Sheet-1 pixels and scaled by HEAD_SCALE at the head node.
+// Demi's puppet, built from layers cut out of her A-pose reference (assets/ref).
+//
+// Units are reference-frame pixels (1024 x 1536). Every layer keeps the frame
+// coordinates it was cut from (assets/ref/layers.json), so pivots below are the
+// joints' positions in the original drawing and the rest pose reproduces it exactly.
+// Expressions and gestures the drawing doesn't contain (open mouths, hand poses,
+// clasped hands) come from the asset sheets in assets/.
 // _R / _L are Demi's anatomical sides: _R is on the viewer's left.
 
 import { Spring } from './rig-runtime.js';
 
-export const HEAD_SCALE = 0.64;
-const FACE = 0.5;                // eyes / brows scale inside the head frame
-const MOUTH = 0.42;
-const ARM = 0.62;                // arm bone scale (sleeve thickness)
-const UP_STRETCH = 2.0, FORE_STRETCH = 2.25, ARM_THIN = 0.88;
+const HAND_K = 1.1;        // sheet hand art → reference scale
+const MOUTH_K = 0.36;      // sheet mouth art → reference scale
+const ARM_REST = 15;       // the drawing's arms are raised this far above "arms down"
 
 // ------------------------------------------------------------ parameters (guide §20)
 export const PARAMS = {
@@ -22,8 +24,8 @@ export const PARAMS = {
   Blush: [0, 1, 0],
   Body_X: [-1, 1, 0], Body_Y: [-1, 1, 0], Body_Z: [-1, 1, 0], Breathing: [0, 1, 0],
   Hair_Sway: [-1, 1, 0], Ribbon_Sway: [-1, 1, 0],
-  Arm_Rotation_R: [-30, 160, 0], Arm_Rotation_L: [-30, 160, 0],
-  Elbow_Bend_R: [-150, 150, 8], Elbow_Bend_L: [-150, 150, 8],   // negative = forearm swings outward/up
+  Arm_Rotation_R: [-60, 160, 0], Arm_Rotation_L: [-60, 160, 0],
+  Elbow_Bend_R: [-150, 170, 8], Elbow_Bend_L: [-150, 170, 8],   // negative = forearm swings outward/up
   Wrist_Rotation_R: [-60, 60, 0], Wrist_Rotation_L: [-60, 60, 0],
   Hip_Rotation_R: [-25, 45, 0], Hip_Rotation_L: [-25, 45, 0],
   Knee_Bend_R: [0, 90, 0], Knee_Bend_L: [0, 90, 0],
@@ -40,12 +42,15 @@ export function defaultParams() {
   return Object.assign(p, DISCRETE);
 }
 
+export async function loadLayout(base = './assets') {
+  return (await fetch(`${base}/ref/layers.json`)).json();
+}
+
 // ------------------------------------------------------------ hand pose library (guide §14)
-// sprite pixel `anchor` = wrist (hidden under the cuff), `dir` = wrist→fingers angle in the
-// sprite (deg, y down). `mirror` uses the flipped copy for the other hand.
+// `resting` is her own glove from the reference. The rest are sheet sprites: `anchor` =
+// wrist pixel (hidden under the cuff), `dir` = wrist→fingers angle in the sprite (deg, y down).
 const H = (sprite, anchor, dir, scale = 1.05) => ({ sprite, anchor, dir, scale });
 const HAND_ART = {
-  hand_resting_R: H('hand_resting_R', [33, 10], 92), hand_resting_L: H('hand_resting_L', [32, 10], 88),
   hand_relaxed_R: H('hand_relaxed_R', [80, 12], 115), hand_relaxed_L: H('hand_relaxed_L', [30, 12], 68),
   hand_back_R: H('hand_back_R', [32, 10], 90), hand_back_L: H('hand_back_L', [31, 10], 90),
   hand_fist_R: H('hand_fist_R', [35, 10], 90), hand_fist_L: H('hand_fist_L', [36, 10], 90),
@@ -66,69 +71,93 @@ function handArt(pose, side, images) {
   const sided = HAND_ART[`hand_${pose}_${side}`];
   if (sided) return sided;
   const base = HAND_ART[`hand_${pose}`];
-  if (!base) return HAND_ART[`hand_resting_${side}`];
+  if (!base) return null;
   if (side === 'R') return base;
   const w = images[base.sprite + '_mirror']?.width ?? 60;
   return { sprite: base.sprite + '_mirror', anchor: [w - base.anchor[0], base.anchor[1]], dir: 180 - base.dir, scale: base.scale };
 }
 
+// ------------------------------------------------------------ helpers
+let LAYOUT = null;
+const lay = (name) => LAYOUT.layers[name];
+// draw a reference layer at its own frame position, relative to a node at frame point `pos`
+function drawLayer(ctx, im, name, pos, dx = 0, dy = 0) {
+  const L = lay(name);
+  if (im) ctx.drawImage(im, L.x - pos[0] + dx, L.y - pos[1] + dy);
+}
+
+// Hair sways by shearing horizontal strips: rows near the crown stay put,
+// the tips move the most.
+function drawSway(ctx, node, rig) {
+  const name = node.meta.layer, im = rig.images['ref/' + name], L = lay(name);
+  if (!im) return;
+  const sw = node.meta.state.sway || 0, pos = node.meta.pos, y0 = node.meta.root;
+  if (Math.abs(sw) < 0.05) { drawLayer(ctx, im, name, pos); return; }
+  const step = 6;
+  for (let y = 0; y < L.h; y += step) {
+    const t = Math.max(0, Math.min(1, (L.y + y + step / 2 - y0) / (L.y + L.h - y0)));
+    const dx = sw * t * t;
+    const h = Math.min(step + 1, L.h - y);
+    ctx.drawImage(im, 0, y, L.w, h, L.x - pos[0] + dx, L.y - pos[1] + y, L.w, h);
+  }
+}
+
 // ------------------------------------------------------------ eyes (guide §5-6)
-// Each eye draws into its own offscreen canvas: sclera, then iris/pupil/highlights
-// clipped to the sclera ('source-atop'), then the eyelid cut ('destination-out')
-// follows the real lash curve as it descends.
+// Her own eye pieces: the sclera doubles as the clip mask, the iris (with its own
+// pupil and highlights) is drawn 'source-atop', and the eyelid erases from the top
+// along the real lash curve while the lash layer moves down with it.
 const eyeCache = {};
 function eyeData(side, images) {
   if (eyeCache[side]) return eyeCache[side];
-  const sc = images['eye_white_' + side], lash = images['upper_lash_' + side];
-  const W = sc.width, Hh = sc.height;
+  const S = lay('eye_white_' + side), Lh = lay('upper_lash_' + side);
+  const ox = Math.min(S.x, Lh.x) - 2, oy = Math.min(S.y, Lh.y) - 2;
+  const W = Math.max(S.x + S.w, Lh.x + Lh.w) - ox + 2, Hh = Math.max(S.y + S.h, Lh.y + Lh.h) - oy + 2;
   const c = document.createElement('canvas'); c.width = W; c.height = Hh;
   const g = c.getContext('2d', { willReadFrequently: true });
   const top = new Array(W).fill(null), bot = new Array(W).fill(null), lashBot = new Array(W).fill(null);
   try {
-    g.drawImage(sc, 0, 0);
+    g.drawImage(images['ref/eye_white_' + side], S.x - ox, S.y - oy);
     let d = g.getImageData(0, 0, W, Hh).data;
     for (let x = 0; x < W; x++) for (let y = 0; y < Hh; y++) if (d[(y * W + x) * 4 + 3] > 100) { if (top[x] === null) top[x] = y; bot[x] = y; }
-    g.clearRect(0, 0, W, Hh); g.drawImage(lash, 0, 0);
+    g.clearRect(0, 0, W, Hh); g.drawImage(images['ref/upper_lash_' + side], Lh.x - ox, Lh.y - oy);
     d = g.getImageData(0, 0, W, Hh).data;
-    for (let x = 0; x < W; x++) for (let y = 0; y < Hh; y++) if (d[(y * W + x) * 4 + 3] > 100) lashBot[x] = y;
-  } catch (e) { /* tainted canvas (file://): fall back to an elliptical estimate */
+    for (let x = 0; x < W; x++) for (let y = 0; y < Hh; y++) if (d[(y * W + x) * 4 + 3] > 100 && (top[x] === null || y < top[x] + 4)) lashBot[x] = y;
+  } catch (e) { /* tainted canvas (file://): elliptical estimate */
     for (let x = 0; x < W; x++) { const u = (x / W) * 2 - 1, h = Math.sqrt(Math.max(0, 1 - u * u)); top[x] = Hh * (0.5 - 0.42 * h); bot[x] = Hh * (0.5 + 0.42 * h); }
   }
   let y0 = Hh, y1 = 0, x0 = W, x1 = 0;
   for (let x = 0; x < W; x++) if (top[x] !== null) { y0 = Math.min(y0, top[x]); y1 = Math.max(y1, bot[x]); x0 = Math.min(x0, x); x1 = Math.max(x1, x); }
   for (let x = 0; x < W; x++) { if (lashBot[x] === null) lashBot[x] = top[x] ?? y0; }
   const off = document.createElement('canvas'); off.width = W; off.height = Hh;
-  return (eyeCache[side] = { W, H: Hh, top, bot, lashBot, y0, y1, x0, x1, cx: (x0 + x1) / 2, cy: y0 + (y1 - y0) * 0.55, off, octx: off.getContext('2d') });
+  return (eyeCache[side] = { W, H: Hh, ox, oy, top, bot, lashBot, y0, y1, x0, x1, off, octx: off.getContext('2d') });
 }
 
 function drawEye(ctx, node, rig) {
-  const side = node.meta.side, im = rig.images, e = eyeData(side, im), s = node.meta.state;
-  const { W, H: Hh } = e;
-  ctx.translate(-W / 2, -Hh / 2);
+  const side = node.meta.side, im = rig.images, e = eyeData(side, im), s = node.meta.state, pos = node.meta.pos;
   const open = Math.max(0, Math.min(1, s.open));
-  if (open < 0.12) {                                   // fully shut: dedicated closed-eye art
-    const cl = im['eye_closed_' + side];
+  if (open < 0.12) {                                   // fully shut: closed-eye art
+    const C = lay('eye_closed_' + side), cl = im['ref/eye_closed_' + side];
     ctx.save();
-    ctx.translate(W / 2, e.cy + 6);
-    if (s.smile > 0.5) ctx.scale(0.92, -1);             // happy ^ ^ eyes
-    ctx.drawImage(cl, -cl.width / 2, -cl.height / 2);
+    ctx.translate(C.x + C.w / 2 - pos[0], C.y + C.h / 2 - pos[1] + 1);
+    if (s.smile > 0.5) ctx.scale(0.95, -1.15);          // happy ^ ^ eyes
+    ctx.drawImage(cl, -C.w / 2, -C.h / 2);
     ctx.restore();
     return;
   }
-  const o = e.octx;
+  const { W, H: Hh, ox, oy } = e, o = e.octx;
   o.globalCompositeOperation = 'source-over';
   o.clearRect(0, 0, W, Hh);
-  o.drawImage(im['eye_white_' + side], 0, 0);
+  drawLayer(o, im['ref/eye_white_' + side], 'eye_white_' + side, [ox, oy]);
   o.globalCompositeOperation = 'source-atop';
-  const iris = im['iris_' + side], IS = 0.9;
-  const ix = e.cx + s.gx * W * 0.2, iy = e.cy + s.gy * Hh * 0.13;
-  o.drawImage(iris, ix - iris.width * IS / 2, iy - iris.height * IS / 2, iris.width * IS, iris.height * IS);
-  const pu = im['pupil_' + side], ps = 0.62 * s.pupil;
-  o.drawImage(pu, ix - pu.width * ps / 2 + s.gx * 2, iy - pu.height * ps / 2 + 2, pu.width * ps, pu.height * ps);
-  const hl = im['eye_highlight_main_' + side], hs = im['eye_highlight_small_' + side];
-  const hx = e.cx + s.gx * W * 0.14, hy = e.cy + s.gy * Hh * 0.09;
-  o.drawImage(hl, hx - iris.width * 0.27 - hl.width * 0.32, hy - iris.height * 0.3, hl.width * 0.62, hl.height * 0.62);
-  o.drawImage(hs, hx + iris.width * 0.12, hy + iris.height * 0.1, hs.width * 0.8, hs.height * 0.8);
+  const info = LAYOUT.meta.eyes[side], [rx, ry] = info.iris_r;
+  const gx = s.gx * rx * 0.75, gy = s.gy * ry * 0.4;
+  drawLayer(o, im['ref/iris_' + side], 'iris_' + side, [ox, oy], gx, gy);
+  if (s.pupil > 1.02) {                                // dilation over the drawn pupil
+    o.fillStyle = 'rgba(22,24,14,0.92)';
+    o.beginPath();
+    o.ellipse(info.iris_c[0] - ox + gx, info.iris_c[1] - oy + gy - 1, rx * 0.22 * s.pupil * 1.25, ry * 0.36 * s.pupil, 0, 0, Math.PI * 2);
+    o.fill();
+  }
   // eyelids
   const span = e.y1 - e.y0;
   const d = (1 - open) * span * 0.95;
@@ -137,17 +166,17 @@ function drawEye(ctx, node, rig) {
   o.beginPath(); o.moveTo(0, 0);
   for (let x = 0; x < W; x++) o.lineTo(x, e.lashBot[x] - 1 + d);
   o.lineTo(W, 0); o.closePath(); o.fill();
-  if (lift > 0.5) {
+  if (lift > 0.4) {
     o.beginPath(); o.moveTo(0, Hh);
-    for (let x = 0; x < W; x++) o.lineTo(x, (e.bot[x] ?? e.y1) - lift * Math.sin(Math.PI * Math.max(0, Math.min(1, (x - e.x0) / (e.x1 - e.x0)))));
+    for (let x = 0; x < W; x++) o.lineTo(x, (e.bot[x] ?? e.y1) + 1 - lift * Math.sin(Math.PI * Math.max(0, Math.min(1, (x - e.x0) / (e.x1 - e.x0)))));
     o.lineTo(W, Hh); o.closePath(); o.fill();
   }
   o.globalCompositeOperation = 'source-over';
-  ctx.drawImage(e.off, 0, 0);
+  ctx.drawImage(e.off, ox - pos[0], oy - pos[1]);
   ctx.save();
-  ctx.translate(0, d);
-  ctx.translate(W / 2, e.y0); ctx.scale(1, 1 - 0.35 * (1 - open)); ctx.translate(-W / 2, -e.y0);
-  ctx.drawImage(im['upper_lash_' + side], 0, 0);
+  ctx.translate(ox - pos[0], oy - pos[1] + d);
+  ctx.translate(W / 2, e.y0); ctx.scale(1, 1 - 0.3 * (1 - open)); ctx.translate(-W / 2, -e.y0);
+  drawLayer(ctx, im['ref/upper_lash_' + side], 'upper_lash_' + side, [ox, oy]);
   ctx.restore();
 }
 
@@ -155,8 +184,7 @@ function drawEye(ctx, node, rig) {
 export function chooseMouth(open, form, width, round, pursed) {
   if (pursed > 0.5) return 'mouth_pursed';
   if (open < 0.07) {
-    if (form > 0.55) return 'mouth_closed_smile';
-    if (form > 0.15) return 'mouth_smile_line';
+    if (form > 0.15) return 'ref/mouth_smile';
     if (form < -0.3) return 'mouth_frown';
     return 'mouth_neutral';
   }
@@ -174,18 +202,24 @@ function drawMouth(ctx, node, rig) {
     const m = im[s.sprite];
     if (!m) return;
     const kx = 0.85 + 0.3 * s.width;
-    ctx.scale(kx, 1);
+    if (s.sprite === 'ref/mouth_smile') {               // her own smile, a touch deeper with Mouth_Form
+      ctx.scale(kx, 0.8 + 0.5 * Math.max(0, s.form));
+      ctx.drawImage(m, -m.width / 2, -m.height / 2);
+      return;
+    }
+    ctx.scale(MOUTH_K * kx, MOUTH_K);
     ctx.drawImage(m, -m.width / 2, -m.height * 0.35);
     return;
   }
   // layered mouth: cavity + teeth + tongue clipped to a parametric lip shape
+  ctx.scale(MOUTH_K, MOUTH_K);
   const W = 70 * (0.65 + 0.6 * s.width) * (1 - 0.35 * s.round);
   const open = s.open, f = s.form;
   const Hm = 58 * open * (1 + 0.3 * s.round);
-  const cy = -f * 7;                                      // corners rise when smiling
+  const cy = -f * 7;
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   if (open < 0.05) {
-    ctx.strokeStyle = '#6b2f33'; ctx.lineWidth = 3;
+    ctx.strokeStyle = '#7a3a3a'; ctx.lineWidth = 5;
     ctx.beginPath(); ctx.moveTo(-W / 2, cy); ctx.quadraticCurveTo(0, f * 9, W / 2, cy); ctx.stroke();
     return;
   }
@@ -210,11 +244,21 @@ function drawMouth(ctx, node, rig) {
     }
   }
   ctx.restore();
-  ctx.strokeStyle = '#4a1f25'; ctx.lineWidth = 2.6; ctx.stroke(path);
+  ctx.strokeStyle = '#4a1f25'; ctx.lineWidth = 3.5; ctx.stroke(path);
 }
 
-// Paired-hand sprites (clasped hands) replace both hands. The sprite is fitted
-// each frame to the two wrist positions: its cuff anchors land on the wrists.
+function drawBlush(ctx, node) {
+  const a = node.meta.state.a || 0;
+  if (a < 0.01) return;
+  ctx.save();
+  ctx.scale(1, 0.45);
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 16);
+  g.addColorStop(0, `rgba(240,110,120,${0.55 * a})`); g.addColorStop(1, 'rgba(240,110,120,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 16, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+// Paired-hand sprite (clasped hands) replaces both hands, fitted to the two wrists.
 const PAIRS = { clasped: { sprite: 'hands_clasped', a: [16, 102], b: [126, 96] } };
 function drawPairedHands(ctx, node, rig) {
   const pr = PAIRS[node.meta.pair || 'clasped'], im = rig.images[pr.sprite];
@@ -222,8 +266,8 @@ function drawPairedHands(ctx, node, rig) {
   const [x1, y1] = rig.nodes.wrist_R.world.apply(0, 0), [x2, y2] = rig.nodes.wrist_L.world.apply(0, 0);
   const dx = pr.b[0] - pr.a[0], dy = pr.b[1] - pr.a[1];
   const sa = Math.atan2(dy, dx), wa = Math.atan2(y2 - y1, x2 - x1);
-  const ref = Math.hypot(rig.nodes.torso.world.a, rig.nodes.torso.world.b) * 0.78;   // nominal scale
-  const k = Math.max(0.85 * ref, Math.min(1.15 * ref, Math.hypot(x2 - x1, y2 - y1) / Math.hypot(dx, dy)));
+  const ref = Math.hypot(rig.nodes.torso.world.a, rig.nodes.torso.world.b) * HAND_K;
+  const k = Math.max(0.85 * ref, Math.min(1.2 * ref, Math.hypot(x2 - x1, y2 - y1) / Math.hypot(dx, dy)));
   const r = wa - sa, c = Math.cos(r) * k, s = Math.sin(r) * k;
   const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, ax = (pr.a[0] + pr.b[0]) / 2, ay = (pr.a[1] + pr.b[1]) / 2;
   ctx.setTransform(c, s, -s, c, mx - (c * ax - s * ay), my - (s * ax + c * ay));
@@ -231,82 +275,78 @@ function drawPairedHands(ctx, node, rig) {
 }
 
 // ------------------------------------------------------------ node hierarchy (guide §18-19)
-// z values follow the guide's global rendering order (back → front).
-const T = { crotch: 188, knee: 304, ankle: 418, hipR: 42, hipL: 117 };
-const JACKET_WAIST = [151, 262];
-const HEAD_PIVOT = [106, 236];
+// Each node is placed at its joint's frame position `pos`; `at` is derived from the parent.
+let ARMDIR = { R: 121, L: 59 };
 
-export function buildNodes() {
-  const n = [];
-  const add = (d) => { n.push(d); return d; };
-  add({ id: 'root' });
-  add({ id: 'body', parent: 'root' });
-  // ---- lower body (pelvis + per-leg chains, trousers frame)
-  add({ id: 'pelvis', parent: 'body', sprite: 'pelvis', pivot: [79, 20], z: 6 });
-  for (const [side, hx] of [['R', T.hipR], ['L', T.hipL]]) {
-    add({ id: `thigh_${side}`, parent: 'pelvis', sprite: `thigh_${side}`, pivot: [hx, 178], at: [hx - 79, 158], z: 5.5 });
-    add({ id: `shin_${side}`, parent: `thigh_${side}`, sprite: `shin_${side}`, pivot: [hx, T.knee], at: [0, T.knee - 178], z: 5 });
-    const boot = side === 'R' ? 'boot_front_R' : 'boot_front_L';
-    add({ id: `boot_${side}`, parent: `shin_${side}`, sprite: boot, pivot: side === 'R' ? [39, 52] : [37, 50], at: [side === 'R' ? -2 : 1, T.ankle - T.knee], z: 4 });
-  }
-  // ---- torso (jacket, sleeves removed)
-  add({ id: 'torso', parent: 'body', at: [0, 8] });
-  add({ id: 'jacket', parent: 'torso', sprite: 'jacket_front', pivot: JACKET_WAIST, z: 8 });
-  add({ id: 'ribbon', parent: 'torso', sprite: 'ribbon_baked', pivot: [22, 2], at: [150 - 151, 40 - 262], z: 11 });
-  add({ id: 'neck', parent: 'torso', sprite: 'neck', pivot: [58, 98], at: [0, 34 - 262], sx: HEAD_SCALE, sy: HEAD_SCALE, z: 7 });
-  // ---- arms
+export function buildNodes(layout) {
+  LAYOUT = layout;
+  const M = layout.meta, n = [], P = {};
+  ARMDIR = { R: M.arms.R.dir, L: M.arms.L.dir };
+  const add = (d) => {
+    const pos = d.pos || P[d.parent] || [0, 0];
+    P[d.id] = pos;
+    const pp = d.parent ? P[d.parent] : [0, 0];
+    const out = Object.assign({}, d, { at: d.at || [pos[0] - pp[0], pos[1] - pp[1]] });
+    out.meta = Object.assign({ pos }, d.meta || {});
+    if (d.layer) { const L = layout.layers[d.layer]; out.sprite = 'ref/' + d.layer; out.pivot = [pos[0] - L.x, pos[1] - L.y]; }
+    delete out.pos; delete out.layer;
+    n.push(out); return out;
+  };
+  const cx = M.frame[0] / 2;
+  add({ id: 'root', pos: [0, 0], at: [-cx, -770] });
+  add({ id: 'body', parent: 'root', pos: [512, 640] });
+  // ---- lower body
+  add({ id: 'pelvis', parent: 'body', layer: 'pelvis', pos: [512, 640], z: 6 });
+  const LEG = { R: { hip: [446, 692], knee: [454, 1046], ankle: [466, 1350] }, L: { hip: [578, 692], knee: [570, 1046], ankle: [558, 1350] } };
   for (const side of ['R', 'L']) {
-    const m = side === 'R' ? 1 : -1;
-    const sh = side === 'R' ? [62, 70] : [240, 70];
-    const j = side === 'R' ? { el: 129, cuff: 194, len: 248 } : { el: 116, cuff: 202, len: 255 };
-    add({ id: `shoulder_${side}`, parent: 'torso', at: [sh[0] - 151, sh[1] - 262] });
-    add({ id: `upper_arm_${side}`, parent: `shoulder_${side}`, rot: side === 'R' ? 97 : 83, sx: ARM, sy: ARM * m });
-    add({ id: `upper_arm_${side}_img`, parent: `upper_arm_${side}`, sprite: `upper_arm_${side}`, pivot: [14, 41], sx: UP_STRETCH, sy: ARM_THIN, z: 10.2 });
-    add({ id: `forearm_${side}`, parent: `upper_arm_${side}`, at: [(j.el - 14) * UP_STRETCH, 0] });
-    add({ id: `forearm_${side}_img`, parent: `forearm_${side}`, sprite: `forearm_${side}`, pivot: [j.el, 41], sx: FORE_STRETCH, sy: ARM_THIN, z: 10.1 });
-    add({ id: `cuff_${side}`, parent: `forearm_${side}`, sprite: `cuff_${side}`, pivot: [j.cuff, 41], at: [(j.cuff - j.el) * FORE_STRETCH - 4, 0], sy: ARM_THIN, z: 10.4 });
-    add({ id: `wrist_${side}`, parent: `forearm_${side}`, at: [(j.cuff - j.el) * FORE_STRETCH + 22, 0], sy: m });
-    add({ id: `hand_${side}`, parent: `wrist_${side}`, sprite: `hand_resting_${side}`, z: 10.3 });
+    const j = LEG[side];
+    add({ id: `thigh_${side}`, parent: 'pelvis', layer: `thigh_${side}`, pos: j.hip, z: 5.5 });
+    add({ id: `shin_${side}`, parent: `thigh_${side}`, layer: `shin_${side}`, pos: j.knee, z: 5 });
+    add({ id: `boot_${side}`, parent: `shin_${side}`, layer: `boot_${side}`, pos: j.ankle, z: 4.8 });
+  }
+  // ---- torso
+  add({ id: 'torso', parent: 'body', layer: 'torso', pos: [512, 600], z: 8 });
+  add({ id: 'ribbon', parent: 'torso', layer: 'ribbon', pos: [514, 290], z: 11 });
+  // ---- arms (shoulder → elbow → wrist, all at the drawing's joints)
+  for (const side of ['R', 'L']) {
+    const A = M.arms[side], dr = A.dir * Math.PI / 180;
+    const wrist = [A.W[0] - Math.cos(dr) * 10, A.W[1] - Math.sin(dr) * 10];   // inside the cuff
+    add({ id: `shoulder_${side}`, parent: 'torso', pos: A.P });
+    add({ id: `upper_arm_${side}`, parent: `shoulder_${side}`, layer: `upper_arm_${side}`, pos: A.P, z: 10.2 });
+    add({ id: `forearm_${side}`, parent: `shoulder_${side}`, layer: `forearm_${side}`, pos: A.E, z: 10.1 });
+    add({ id: `wrist_${side}`, parent: `forearm_${side}`, pos: wrist });
+    add({ id: `hand_${side}`, parent: `wrist_${side}`, layer: `hand_${side}`, pos: wrist, z: 10.0 });
   }
   add({ id: 'hands_pair', parent: 'torso', draw: drawPairedHands, z: 10.5, visible: false });
-  // ---- head (Sheet-1 units below this node)
-  add({ id: 'head', parent: 'torso', pivot: HEAD_PIVOT, at: [0, 30 - 262], sx: HEAD_SCALE, sy: HEAD_SCALE });
-  const hp = (x, y) => [x - HEAD_PIVOT[0], y - HEAD_PIVOT[1]];
-  add({ id: 'hair_rear_gathered', parent: 'head', sprite: 'hair_rear_gathered', pivot: [110, 110], at: hp(178, 70), scale: 0.62, rot: 18, z: 0.5, meta: { depth: -0.9, sway: 0.4 } });
-  add({ id: 'hair_back', parent: 'head', sprite: 'hair_back', pivot: [133, 60], at: hp(106, 22), scale: 0.98, z: 1, meta: { depth: -0.5, sway: 0.25 } });
-  add({ id: 'ear_R', parent: 'head', sprite: 'ear_R', pivot: [50, 40], at: hp(26, 150), scale: 0.95, z: 12.0, meta: { depth: -0.7 } });
-  add({ id: 'ear_L', parent: 'head', sprite: 'ear_L', pivot: [13, 40], at: hp(186, 150), scale: 0.95, z: 12.0, meta: { depth: -0.7 } });
-  add({ id: 'head_base', parent: 'head', sprite: 'head_base', pivot: HEAD_PIVOT, z: 12.1 });
-  add({ id: 'face', parent: 'head' });
+  // ---- head (pivot at the neck)
+  add({ id: 'head', parent: 'torso', pos: [515, 256] });
+  add({ id: 'hair_back', parent: 'head', draw: drawSway, z: 1, meta: { layer: 'hair_back', root: 110, depth: -0.4, sway: 0.7, state: {} } });
+  add({ id: 'face_base', parent: 'head', layer: 'face_base', pos: [515, 256], z: 12, meta: { depth: 0.2 } });
+  add({ id: 'face', parent: 'head', pos: [515, 256] });
   const F = (d) => add(Object.assign({ parent: 'face' }, d));
-  F({ id: 'blush_R', sprite: 'blush_R', pivot: [30, 13], at: hp(50, 186), scale: 0.95, z: 13.0, alpha: 0, meta: { depth: 0.8 } });
-  F({ id: 'blush_L', sprite: 'blush_L', pivot: [30, 13], at: hp(162, 186), scale: 0.95, z: 13.0, alpha: 0, meta: { depth: 0.8 } });
-  F({ id: 'nose', sprite: 'nose', pivot: [17, 24], at: hp(106, 186), scale: 0.28, z: 13.1, meta: { depth: 1.4 } });
-  F({ id: 'eye_R', draw: drawEye, at: hp(58, 150), scale: FACE, z: 14, meta: { side: 'R', depth: 1, state: {} } });
-  F({ id: 'eye_L', draw: drawEye, at: hp(154, 150), scale: FACE, z: 14, meta: { side: 'L', depth: 1, state: {} } });
-  F({ id: 'brow_R', sprite: 'eyebrow_neutral_R', pivot: [55, 16], at: hp(58, 108), scale: FACE, z: 14.2, meta: { depth: 1 } });
-  F({ id: 'brow_L', sprite: 'eyebrow_neutral_L', pivot: [54, 16], at: hp(154, 108), scale: FACE, z: 14.2, meta: { depth: 1 } });
-  F({ id: 'mouth', draw: drawMouth, at: hp(106, 214), scale: MOUTH, z: 15, meta: { depth: 1.15, state: {} } });
-  add({ id: 'hair_side_R', parent: 'head', sprite: 'hair_side_R', pivot: [112, 20], at: hp(30, 76), scale: 0.72, z: 16.1, meta: { depth: 0.7, sway: 1 } });
-  add({ id: 'hair_side_L', parent: 'head', sprite: 'hair_side_L', pivot: [30, 20], at: hp(184, 76), scale: 0.72, z: 16.1, meta: { depth: 0.7, sway: 1 } });
-  add({ id: 'hair_bangs_main', parent: 'head', sprite: 'hair_bangs_main', pivot: [150, 40], at: hp(112, -44), scale: 0.74, z: 16.3, meta: { depth: 1.05, sway: 0.5 } });
-  add({ id: 'hat', parent: 'head', sprite: 'hat', pivot: [165, 110], at: hp(130, -14), scale: 0.6, rot: -6, z: 17, meta: { depth: 0.55 } });
+  F({ id: 'blush_R', pos: [480, 210], draw: drawBlush, z: 13, meta: { depth: 0.8, state: {} } });
+  F({ id: 'blush_L', pos: [566, 210], draw: drawBlush, z: 13, meta: { depth: 0.8, state: {} } });
+  const E = M.eyes;
+  F({ id: 'eye_R', pos: E.R.iris_c, draw: drawEye, z: 14, meta: { side: 'R', depth: 1, state: {} } });
+  F({ id: 'eye_L', pos: E.L.iris_c, draw: drawEye, z: 14, meta: { side: 'L', depth: 1, state: {} } });
+  const bR = layout.layers.brow_R, bL = layout.layers.brow_L;
+  F({ id: 'brow_R', layer: 'brow_R', pos: [bR.x + bR.w / 2, bR.y + bR.h / 2], z: 14.2, meta: { depth: 1 } });
+  F({ id: 'brow_L', layer: 'brow_L', pos: [bL.x + bL.w / 2, bL.y + bL.h / 2], z: 14.2, meta: { depth: 1 } });
+  const ms = layout.layers.mouth_smile;
+  F({ id: 'mouth', pos: [ms.x + ms.w / 2, ms.y + ms.h / 2], draw: drawMouth, z: 15, meta: { depth: 1.1, state: {} } });
+  add({ id: 'hair_front', parent: 'head', draw: drawSway, z: 16, meta: { layer: 'hair_front', root: 120, depth: 0.45, sway: 1, state: {} } });
+  add({ id: 'hat', parent: 'head', layer: 'hat', pos: [498, 70], z: 17, meta: { depth: 0.3 } });
   return n;
 }
 
-// sprites the rig can show (preloaded)
-export function spriteList() {
-  const s = new Set();
-  for (const d of buildNodes()) if (d.sprite) s.add(d.sprite);
-  for (const side of ['R', 'L']) {
-    for (const k of ['eye_white', 'upper_lash', 'iris', 'pupil', 'eye_highlight_main', 'eye_highlight_small', 'eye_closed',
-      'eyebrow_neutral', 'eyebrow_raised', 'eyebrow_lowered']) s.add(`${k}_${side}`);
-  }
+// sprites the rig can show (preloaded); 'ref/…' names come from assets/ref
+export function spriteList(layout) {
+  const s = new Set(Object.keys(layout.layers).map(k => 'ref/' + k));
   for (const v of Object.values(HAND_ART)) { s.add(v.sprite); if (SINGLE.includes(v.sprite)) s.add(v.sprite + '_mirror'); }
-  ['mouth_neutral', 'mouth_closed_smile', 'mouth_smile_line', 'mouth_small_open', 'mouth_wide_small', 'mouth_wide_medium',
+  ['mouth_neutral', 'mouth_small_open', 'mouth_wide_small', 'mouth_wide_medium',
     'mouth_wide_large', 'mouth_round_small', 'mouth_round_medium', 'mouth_round_large', 'mouth_pursed', 'mouth_smile_open',
     'mouth_grin', 'mouth_laugh', 'mouth_surprise', 'mouth_frown', 'mouth_cavity', 'teeth_upper', 'teeth_lower', 'tongue',
-    'hands_clasped', 'hands_open_pair'].forEach(x => s.add(x));
+    'hands_clasped'].forEach(x => s.add(x));
   return [...s];
 }
 
@@ -325,38 +365,35 @@ export class DemiDriver {
     this.t += dt;
     rig.reset();
     // body
-    N.root.at = [0, P.Body_Y * -10];
+    N.root.at = [N.root.base.at[0], N.root.base.at[1] + P.Body_Y * -14];
     N.body.rot = P.Body_Z * 3;
-    N.torso.rot = P.Body_X * 5;
-    N.torso.at = [P.Body_X * 4, 8 + P.Breathing * -1.2];
-    N.torso.sy = 1 + P.Breathing * 0.012;
-    N.torso.sx = 1 - P.Breathing * 0.004;
+    N.torso.rot = P.Body_X * 4;
+    N.torso.at = [N.torso.base.at[0] + P.Body_X * 6, N.torso.base.at[1] + P.Breathing * -1.5];
+    N.torso.sy = 1 + P.Breathing * 0.008;
+    N.torso.sx = 1 - P.Breathing * 0.003;
     // head turn: rotate/tilt + 2.5D parallax of the face layers
     N.head.rot = P.Head_Z * 0.7 - P.Body_X * 3;
-    N.head.at[1] += P.Head_Y * 0.18;
-    N.head.sx = HEAD_SCALE * (1 - Math.abs(P.Head_X) * 0.0025);
+    N.head.at = [N.head.base.at[0], N.head.base.at[1] + P.Head_Y * 0.25];
+    N.head.sx = 1 - Math.abs(P.Head_X) * 0.002;
     for (const node of rig.order) {
       const dep = node.meta.depth;
       if (dep === undefined) continue;
-      node.at = [node.base.at[0] + P.Head_X * dep * 0.85, node.base.at[1] + P.Head_Y * dep * 0.55];
+      node.at = [node.base.at[0] + P.Head_X * dep * 0.45, node.base.at[1] + P.Head_Y * dep * 0.3];
     }
-    // turning away narrows the far side
     const turn = P.Head_X / 30;
-    N.eye_L.sx = FACE * (1 - Math.max(0, turn) * 0.25); N.eye_R.sx = FACE * (1 - Math.max(0, -turn) * 0.25);
-    N.brow_L.sx = FACE * (1 - Math.max(0, turn) * 0.25); N.brow_R.sx = FACE * (1 - Math.max(0, -turn) * 0.25);
-    N.ear_R.sx = 0.95 * (1 + turn * 0.25); N.ear_L.sx = 0.95 * (1 - turn * 0.25);
-    N.ear_L.z = turn > 0.5 ? 0.9 : 12; N.ear_R.z = turn < -0.5 ? 0.9 : 12;
+    N.eye_L.sx = N.brow_L.sx = 1 - Math.max(0, turn) * 0.22;
+    N.eye_R.sx = N.brow_R.sx = 1 - Math.max(0, -turn) * 0.22;
     // eyes
     const ey = (side) => Object.assign(N['eye_' + side].meta.state, {
       open: P['Eye_Open_' + side], gx: P.Eye_X, gy: P.Eye_Y, pupil: P.Pupil_Size, smile: P.Eye_Smile,
     });
     ey('R'); ey('L');
-    // brows: height, angle (Brow_Form: -1 angry … +1 worried) and art variant
+    // brows: height and angle (Brow_Form: -1 angry … +1 worried)
     for (const side of ['R', 'L']) {
       const b = P['Brow_' + side], n = N['brow_' + side], inner = side === 'R' ? 1 : -1;
-      n.at[1] += -b * 9 + Math.max(0, -P.Brow_Form) * 4;
-      n.rot = inner * P.Brow_Form * -10 + inner * b * -2;
-      n.sprite = b > 0.55 ? `eyebrow_raised_${side}` : (P.Brow_Form < -0.5 ? `eyebrow_lowered_${side}` : `eyebrow_neutral_${side}`);
+      n.at[1] += -b * 4 + Math.max(0, -P.Brow_Form) * 1.5;
+      n.rot = inner * P.Brow_Form * -12 + inner * b * -3;
+      n.sy = 1 + Math.max(0, b) * 0.15;
     }
     // mouth
     Object.assign(N.mouth.meta.state, {
@@ -364,36 +401,35 @@ export class DemiDriver {
       tongue: P.Tongue_Position, teeth: P.Teeth_Show,
       sprite: chooseMouth(P.Mouth_Open, P.Mouth_Form, P.Mouth_Width, P.Mouth_Round, P.Mouth_Pursed || 0),
     });
-    N.blush_R.alpha = N.blush_L.alpha = P.Blush;
+    N.blush_R.meta.state.a = N.blush_L.meta.state.a = P.Blush;
     // hair + ribbon follow-through
     const hv = [(P.Head_X - this.prevHead[0]) / Math.max(dt, 1e-3), (P.Head_Z - this.prevHead[1]) / Math.max(dt, 1e-3)];
     this.prevHead = [P.Head_X, P.Head_Z];
     const hairTarget = P.Hair_Sway * 6 - hv[1] * 0.06 - hv[0] * 0.03 + P.Body_X * -3;
     const hs = this.hair.step(Math.max(-14, Math.min(14, hairTarget)), Math.min(dt, 0.05));
-    for (const node of rig.order) if (node.meta.sway) node.rot = node.base.rot + hs * node.meta.sway;
+    N.hair_front.meta.state.sway = hs * 0.9;
+    N.hair_back.meta.state.sway = hs * 0.9 * N.hair_back.meta.sway;
     const rb = this.ribbon.step(P.Ribbon_Sway * 8 - P.Body_X * 6 - P.Body_Z * 4, Math.min(dt, 0.05));
-    if (N.ribbon) N.ribbon.rot = rb;
+    N.ribbon.rot = rb * 0.8;
     // arms
     for (const side of ['R', 'L']) {
       const m = side === 'R' ? 1 : -1;
-      N[`upper_arm_${side}`].rot += m * P['Arm_Rotation_' + side] + P.Breathing * m * 0.6;
-      N[`forearm_${side}`].rot = -P['Elbow_Bend_' + side];
-      N[`wrist_${side}`].rot = P['Wrist_Rotation_' + side];
+      N[`shoulder_${side}`].rot = m * (P['Arm_Rotation_' + side] - ARM_REST) + P.Breathing * m * 0.5;
+      N[`forearm_${side}`].rot = -m * P['Elbow_Bend_' + side] + m * 8;          // the drawing's elbow is bent ~8°
+      N[`wrist_${side}`].rot = m * P['Wrist_Rotation_' + side];
       const pose = P['Hand_Pose_' + side];
       const hand = N[`hand_${side}`];
       if (pose === 'hidden' || pose === 'clasped') hand.visible = false;
       else {
-        const a = handArt(pose, side, rig.images);
-        hand.sprite = a.sprite; hand.pivot = a.anchor; hand.rot = -a.dir; hand.sx = hand.sy = a.scale;
+        const a = pose === 'resting' ? null : handArt(pose, side, rig.images);
+        if (a) { hand.sprite = a.sprite; hand.pivot = a.anchor; hand.rot = ARMDIR[side] - a.dir; hand.sx = hand.sy = a.scale * HAND_K; }
       }
       const front = P['Arm_Front_' + side];
       const zb = front === 'face' ? 18 : front === 'back' ? 3 : 10;
-      for (const id of [`upper_arm_${side}_img`, `forearm_${side}_img`, `cuff_${side}`, `hand_${side}`])
-        N[id].z = zb + (N[id].base.z - 10);
-      if (front === 'face') N[`upper_arm_${side}_img`].z = 10.2;   // shoulder still sits under the face
+      for (const id of [`upper_arm_${side}`, `forearm_${side}`, `hand_${side}`]) N[id].z = zb + (N[id].base.z - 10);
+      if (front === 'face') N[`upper_arm_${side}`].z = 10.2;   // shoulder still sits under the face
     }
     N.hands_pair.visible = P.Hand_Pose_R === 'clasped' && P.Hand_Pose_L === 'clasped';
-    if (N.hands_pair.visible) { N.cuff_R.visible = N.cuff_L.visible = false; }
     // legs
     for (const side of ['R', 'L']) {
       const m = side === 'R' ? 1 : -1;
