@@ -442,13 +442,13 @@ function faceHalfW(y) {
   return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
 }
 const sm01 = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
-const NOSE = [8, -58], CHIN_Z = 42;
+const NOSE = [8, -58], CHIN_Z = 42, NOSE_Z = 20;
 // depth of the face surface: an arch across each row (0 on the cheek outline, ~1.1x the row's
 // half-width at the centre line), the jaw coming forward toward the chin, a small nose bump
 function faceZ(x, y) {
   const w = faceHalfW(y), u = Math.min(1, Math.abs(x - FACE_AXIS(y)) / w);
   const jaw = CHIN_Z * Math.pow(sm01((y + 42) / 51), 1.2);
-  const nose = 12 * Math.exp(-(((x - NOSE[0]) / 9) ** 2) - (((y - NOSE[1]) / 15) ** 2));
+  const nose = NOSE_Z * Math.exp(-(((x - NOSE[0]) / 9) ** 2) - (((y - NOSE[1]) / 15) ** 2));
   return 1.1 * w * Math.sqrt(1 - u * u) + jaw + nose;
 }
 // the skull: an ellipsoid round the face. Hair in front sits a little proud of it, back hair behind.
@@ -470,6 +470,10 @@ function hairFrontZ(x, y) {
 }
 // back hair: the back of the skull, moving the other way (kept shallow: it only shows at the edges)
 function hairBackZ(x, y) { return -0.5 * skullZ(x, y) - 6; }
+// Perspective: once turned, whatever has come toward the viewer is drawn a little larger and what has
+// gone away a little smaller ("narrower at the back, wider at the front", the Live2D rule for every
+// part of an X/Y turn). Scaled relative to the rest pose, so the front view is unchanged.
+const PERSP_D = 620;
 function turn3(x, y, z, a, b) {
   const cx = 8, cy = -84, dx = x - cx;
   let r = Math.hypot(dx, z), th = Math.atan2(dx, z);
@@ -477,7 +481,9 @@ function turn3(x, y, z, a, b) {
   const X = r * Math.sin(th), Z = r * Math.cos(th), dy = y - cy;
   r = Math.hypot(dy, Z); let ps = Math.atan2(dy, Z);
   ps += b * Math.abs(Math.cos(ps));
-  return [cx + X, cy + r * Math.sin(ps)];
+  const Y = r * Math.sin(ps), Z2 = r * Math.cos(ps);
+  const k = (PERSP_D - z) / (PERSP_D - Z2);
+  return [cx + X * k, cy + Y * k];
 }
 const BRIM_X = 98;
 function headModel(a, b) {
@@ -571,7 +577,9 @@ export class DemiDriver {
     N.ribbon.sx = stretch(TW, N.ribbon.base.at)[0];
     for (const id of ['thigh_R', 'thigh_L']) N[id].at = PW(...N[id].at);
     // head: tilt (rotation) + turn (spherical warp on every head layer)
-    N.head.rot = P.Head_Z * 0.7 - bodyX * 3;
+    // diagonals: looking up or down while turned, the head also rolls a little toward the turn
+    // (Live2D rigs rotate the head at the four corner keys, or the face looks shrunk and stiff there)
+    N.head.rot = P.Head_Z * 0.7 - bodyX * 3 + (P.Head_X / 30) * (P.Head_Y / 30) * 6;
     N.head.at = [N.head.at[0], N.head.at[1] + P.Head_Y * 0.12];
     const yaw = (P.Head_X * 0.72 + bodyX * 5) * Math.PI / 180, pitch = P.Head_Y * 0.5 * Math.PI / 180;
     const { FW, HW, BW, CW, UW } = headModel(yaw, pitch);
