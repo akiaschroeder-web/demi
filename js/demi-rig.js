@@ -464,8 +464,12 @@ function faceZ(x, y) {
 function hairFrontZ(x, y) {
   const dx = Math.abs(x - FACE_AXIS(y));
   const bun = -20 * sm01((SK.c[1] - y) / 70) * sm01((dx - 84) / 26);
-  return faceZ(x, y) - NOSE_Z * Math.exp(-(((x - NOSE[0]) / 9) ** 2) - (((y - NOSE[1]) / 15) ** 2)) + 6 * domeZ(x, y) / HEAD_Z + bun;
+  // hair puffed out past the skull's side sits BEHIND the outline, so on a turn away it tucks in behind
+  // the head instead of staying pinned there as a wide lump (the art's left side has ~30 px of it)
+  const t = dx - SIDE_X, side = -SIDE_K * t * sm01(t / 16);
+  return faceZ(x, y) - NOSE_Z * Math.exp(-(((x - NOSE[0]) / 9) ** 2) - (((y - NOSE[1]) / 15) ** 2)) + 6 * domeZ(x, y) / HEAD_Z + bun + side;
 }
+const SIDE_X = 92, SIDE_K = 1.2;
 // the skull, for the back hair: an ellipsoid round the face
 const SK = { c: [8, -84], A: 108, B: 150, D: 96 };
 function skullZ(x, y) {
@@ -473,7 +477,10 @@ function skullZ(x, y) {
   return e < 1 ? SK.D * Math.sqrt(1 - e) : 0;
 }
 // back hair: the back of the skull, moving the other way (kept shallow: it only shows at the edges)
-function hairBackZ(x, y) { return -0.5 * skullZ(x, y) - 6; }
+// the back hair is a flat dark fill that only plugs gaps between the front hair and the face, so it
+// follows the front hair's outline exactly; turned as the back of the skull it slid out past the front
+// hair on the side turning toward the viewer (hidden by the bun on right turns, a bare slab on left turns)
+function hairBackZ(x, y) { return hairFrontZ(x, y) - 4; }
 // Perspective: once turned, whatever has come toward the viewer is drawn a little larger and what has
 // gone away a little smaller ("narrower at the back, wider at the front", the Live2D rule for every
 // part of an X/Y turn). Scaled relative to the rest pose, so the front view is unchanged.
