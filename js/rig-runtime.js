@@ -137,8 +137,89 @@ function occupancy(im, g) {
   return (byG[g] = occ);
 }
 
+// GPU path: the whole mesh is drawn in one WebGL call on a shared offscreen canvas, then pasted onto the
+// 2D canvas with one drawImage. The old CPU path (one clip + drawImage per triangle) cost ~4500 canvas
+// calls a frame for this rig and ran at ~10 fps; it stays as the fallback when WebGL is unavailable.
+let GL = null;
+function glInit() {
+  if (GL !== null) return GL;
+  GL = false;
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 16;
+    const gl = c.getContext('webgl', { premultipliedAlpha: true, preserveDrawingBuffer: true, antialias: false });
+    if (!gl) return GL;
+    const sh = (t, src) => { const o = gl.createShader(t); gl.shaderSource(o, src); gl.compileShader(o); return o; };
+    const pr = gl.createProgram();
+    gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec2 p; attribute vec2 t; uniform vec2 sz; varying vec2 v; void main(){ v = t; gl_Position = vec4(p.x / sz.x * 2.0 - 1.0, 1.0 - p.y / sz.y * 2.0, 0.0, 1.0); }'));
+    gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, 'precision mediump float; uniform sampler2D s; varying vec2 v; void main(){ gl_FragColor = texture2D(s, v); }'));
+    gl.linkProgram(pr);
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return GL;
+    gl.useProgram(pr);
+    const pb = gl.createBuffer(), tb = gl.createBuffer();
+    const lp = gl.getAttribLocation(pr, 'p'), lt = gl.getAttribLocation(pr, 't');
+    gl.enableVertexAttribArray(lp); gl.enableVertexAttribArray(lt);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    GL = { gl, c, pb, tb, lp, lt, sz: gl.getUniformLocation(pr, 'sz'), tex: new WeakMap() };
+  } catch (e) { GL = false; }
+  return GL;
+}
+function glTexture(G, im) {
+  const gl = G.gl; let t = G.tex.get(im);
+  if (t && !im.dynamic) { gl.bindTexture(gl.TEXTURE_2D, t); return t; }
+  if (!t) {
+    t = gl.createTexture(); G.tex.set(im, t); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  } else gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im);   // dynamic: re-upload each draw
+  return t;
+}
+function drawWarpedGL(ctx, im, pivot, fn, g, occ) {
+  const G = glInit(); if (!G) return false;
+  const gl = G.gl, W = im.width, H = im.height, m = ctx.getTransform();
+  const n = g + 1, px = new Float32Array(n * n), py = new Float32Array(n * n);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let j = 0; j <= g; j++) for (let i = 0; i <= g; i++) {
+    const k = j * n + i, p = fn(W * i / g - pivot[0], H * j / g - pivot[1]);
+    const X = m.a * p[0] + m.c * p[1] + m.e, Y = m.b * p[0] + m.d * p[1] + m.f;   // device pixels
+    px[k] = X; py[k] = Y;
+    if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y;
+  }
+  const cw = ctx.canvas.width, ch = ctx.canvas.height;
+  x0 = Math.max(0, Math.floor(x0) - 1); y0 = Math.max(0, Math.floor(y0) - 1);
+  x1 = Math.min(cw, Math.ceil(x1) + 1); y1 = Math.min(ch, Math.ceil(y1) + 1);
+  const bw = x1 - x0, bh = y1 - y0;
+  if (bw <= 0 || bh <= 0) return true;
+  const pos = [], tc = [];
+  const put = (k) => { pos.push(px[k] - x0, py[k] - y0); tc.push((k % n) / g, Math.floor(k / n) / g); };
+  for (let j = 0; j < g; j++) for (let i = 0; i < g; i++) {
+    if (!occ[j * g + i]) continue;
+    const k = j * n + i;
+    put(k); put(k + 1); put(k + n + 1); put(k); put(k + n + 1); put(k + n);
+  }
+  if (!pos.length) return true;
+  if (G.c.width < bw || G.c.height < bh) { G.c.width = Math.max(G.c.width, bw); G.c.height = Math.max(G.c.height, bh); }
+  gl.viewport(0, G.c.height - bh, bw, bh);
+  gl.uniform2f(G.sz, bw, bh);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  glTexture(G, im);
+  gl.bindBuffer(gl.ARRAY_BUFFER, G.pb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pos), gl.STREAM_DRAW);
+  gl.vertexAttribPointer(G.lp, 2, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, G.tb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(tc), gl.STREAM_DRAW);
+  gl.vertexAttribPointer(G.lt, 2, gl.FLOAT, false, 0, 0);
+  gl.drawArrays(gl.TRIANGLES, 0, pos.length / 2);
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(G.c, 0, 0, bw, bh, x0, y0, bw, bh);
+  ctx.restore();
+  return true;
+}
+
 export function drawWarped(ctx, im, pivot, fn, g = 10) {
   const W = im.width, H = im.height, occ = occupancy(im, g);
+  if (!drawWarped.cpu && drawWarpedGL(ctx, im, pivot, fn, g, occ)) return;
   const m = ctx.getTransform(), pad = 1.3 / Math.max(1e-3, Math.hypot(m.a, m.b));
   const sx = [], sy = [], dx = [], dy = [];
   for (let j = 0; j <= g; j++) for (let i = 0; i <= g; i++) {

@@ -93,7 +93,7 @@
   </section>
 </aside>
 <script type="module">
-import { Rig, Mat, loadImages } from './js/rig-runtime.js';
+import { Rig, Mat, loadImages, drawWarped } from './js/rig-runtime.js';
 import { buildNodes, spriteList, loadLayout, DemiDriver, defaultParams, PARAMS, HAND_POSES } from './js/demi-rig.js';
 import { DemiBehavior, STATES } from './js/demi-behavior.js';
 
@@ -110,6 +110,8 @@ window.demi = { rig, P, beh, driver };
 
 // ---- query-string hooks (used for screenshots / embedding)
 if (q.has('freeze')) beh.hold = true;
+if (q.has('cpu')) drawWarped.cpu = true;   // old CPU mesh drawing (comparison / no WebGL)
+let fpsN = 0, fpsT = performance.now(), fpsTxt = '';
 if (q.get('idle') === '0') { beh.idleEnabled = false; document.getElementById('t-idle').checked = false; }
 if (q.get('state')) beh.setState(q.get('state'));
 if (q.get('mouth')) P.Mouth_Mode = q.get('mouth');
@@ -137,7 +139,8 @@ function frame(now) {
   const focusX = +(q.get('fx') || 0);                    // frame-px x offset from centre (inspection)
   const rootM = new Mat(s, 0, 0, s, cv.width / 2 - focusX * s, cv.height / 2 - focus * s);
   rig.render(ctx, rootM, { debug });
-  document.getElementById('badge').textContent = beh.state;
+  if (q.has('fps')) { fpsN++; if (now - fpsT > 1000) { fpsTxt = ' · ' + Math.round(fpsN * 1000 / (now - fpsT)) + ' fps'; fpsN = 0; fpsT = now; } }
+  document.getElementById('badge').textContent = beh.state + fpsTxt;
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
