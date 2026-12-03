@@ -106,8 +106,16 @@ root ─ body ─┬─ pelvis ─┬─ thigh_R ─ shin_R ─ boot_R
   - Each eye has its own openness, so winks and squints work.
 - **Mouth**: her own closed smile is used for smiling; the other shapes are the sheet's 19 premade mouths, scaled to her face. `Mouth_Mode` = `modular` switches to cavity, teeth and tongue clipped to a parametric lip shape.
 - **Hands**: `resting` is her own glove. Other poses are swapped sheet sprites anchored at the wrist inside the cuff, so the wrist never jumps. When both hands are `clasped`, the paired sprite is fitted between the two wrists.
-- **Head turn**: a 2.5D effect. Face layers shift by depth and the far eye and brow narrow.
-- **Secondary motion**: hair sways by shearing the hair layers (crown fixed, tips moving most) on a damped spring; the bell ribbon swings on its own spring.
+- **Turns (warp deformers)**: head and body turns use the Live2D approach of warping each layer over a curved surface, not sliding flat cut-outs. `rig-runtime.js` `drawWarped` cuts a sprite into a grid of triangles and maps each with its own affine transform, so any node can take a `warp(x, y)` function.
+  - **Head (`Head_X/Y`)**: the face, bangs, back hair and hat are each warped over a sphere. The silhouette stays put while the surface slides along the curve, so the near side widens and the far side compresses.
+    - The bangs use a slightly larger radius than the face, so they move a little more than the face and give parallax.
+    - The back hair turns the other way, except where the hat covers it.
+    - The hat follows the bangs at the brim, so it stays seated and nothing opens up between them.
+    - Eyes, brows, mouth and blush ride the face surface and take its local stretch, so the far eye narrows.
+    - `Head_Z` is a rotation with the warp nested inside it, like a rotation deformer holding an XY warp.
+  - **Body (`Body_X`)**: the torso and pelvis are warped over vertical cylinders. The buttons and lapels slide toward the near side, and the shoulders, neck and hips follow the surface.
+- **Arm depth**: `Arm_Reach_*` foreshortens the forearm toward the viewer and widens it a little toward the hand, which also grows slightly. The open-palm, pointing and thumbs-up poses use this instead of swinging the arm flat to the side. A raised upper arm gets thicker, as in Live2D's arm-thickness keyforms.
+- **Secondary motion**: hair sways on a damped spring. The sway is a shear (crown fixed, tips moving most) nested inside the head warp, like a physics warp inside the XY warp. The bell ribbon swings on its own spring.
 
 ## Parameters (guide §20)
 
@@ -121,6 +129,7 @@ There are also some extras:
 - `Teeth_Show`
 - `Mouth_Mode`
 - `Arm_Front_*`
+- `Arm_Reach_*` (forearm toward the viewer)
 
 A negative `Elbow_Bend` swings the forearm outward and up, which is used for waving and presenting.
 
@@ -156,4 +165,11 @@ The node and parameter structure maps directly onto Spine or Live2D if you move 
 - The art is front-facing. The back and side views on the sheets are extracted and named but not wired into a turnaround rig.
 - Extra hand poses and open mouths are sheet art, so their drawing style is slightly different from the A-pose.
 - When the head tilts far, the skin painted in under the bangs can show as a slightly flat patch.
+- Turns are limited to about ±30° of head yaw. Past that, a real turnaround needs side-view art.
 - A raised arm shows the filled shoulder socket's straight edge; the default poses keep it covered.
+
+## References for the turn tricks
+
+- Live2D, [Adding XY Facial Movement](https://docs.live2d.com/en/cubism-editor-tutorials/xy/) and [Adding Body Movement](https://docs.live2d.com/en/cubism-editor-tutorials/deformer/)
+- Live2D manual, [Warp Deformer](https://docs.live2d.com/en/cubism-editor-manual/making-and-placement-of-warp-deformer/) and [Keyforms in X/Y](https://docs.live2d.com/en/cubism-editor-manual/keyform-xydirection/)
+- [Deformer Hierarchy](https://r3dhummingbird.gitbook.io/live2d-cubism-cookbook/modeling-and-rigging/deformer-hierarchy) (Live2D Cubism cookbook)

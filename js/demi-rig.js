@@ -27,6 +27,7 @@ export const PARAMS = {
   Arm_Rotation_R: [-60, 160, 0], Arm_Rotation_L: [-60, 160, 0],
   Elbow_Bend_R: [-150, 170, 8], Elbow_Bend_L: [-150, 170, 8],   // negative = forearm swings outward/up
   Wrist_Rotation_R: [-60, 60, 0], Wrist_Rotation_L: [-60, 60, 0],
+  Arm_Reach_R: [0, 1, 0], Arm_Reach_L: [0, 1, 0],   // forearm pointing toward the viewer (foreshortened)
   Hip_Rotation_R: [-25, 45, 0], Hip_Rotation_L: [-25, 45, 0],
   Knee_Bend_R: [0, 90, 0], Knee_Bend_L: [0, 90, 0],
   Ankle_Rotation_R: [-30, 30, 0], Ankle_Rotation_L: [-30, 30, 0],
@@ -56,7 +57,7 @@ const HAND_ART = {
   hand_relaxed_L: Object.assign(H('hand_relaxed_R', [80, 12], 115), { flip: true }),
   hand_back_R: H('hand_back_R', [32, 10], 90), hand_back_L: H('hand_back_L', [31, 10], 90),
   hand_fist_R: H('hand_fist_R', [35, 10], 90), hand_fist_L: H('hand_fist_L', [36, 10], 90),
-  hand_present_R: H('hand_present_R', [62, 44], 195), hand_present_L: H('hand_present_L', [10, 44], -15),
+  hand_present_R: H('hand_present_R', [62, 44], 195, 1.4), hand_present_L: H('hand_present_L', [10, 44], -15, 1.4),
   hand_wave_R: H('hand_wave_R', [32, 128], -90, 0.95), hand_wave_L: H('hand_wave_L', [30, 128], -90, 0.95),
   hand_palm_R: H('hand_palm_R', [24, 134], -90, 0.95), hand_palm_L: H('hand_palm_L', [27, 128], -90, 0.95),
   hand_grip_R: H('hand_grip_R', [14, 76], -50), hand_grip_L: H('hand_grip_L', [56, 76], -130),
@@ -86,22 +87,6 @@ const lay = (name) => LAYOUT.layers[name];
 function drawLayer(ctx, im, name, pos, dx = 0, dy = 0) {
   const L = lay(name);
   if (im) ctx.drawImage(im, L.x - pos[0] + dx, L.y - pos[1] + dy);
-}
-
-// Hair sways by shearing horizontal strips: rows near the crown stay put,
-// the tips move the most.
-function drawSway(ctx, node, rig) {
-  const name = node.meta.layer, im = rig.images['ref/' + name], L = lay(name);
-  if (!im) return;
-  const sw = node.meta.state.sway || 0, pos = node.meta.pos, y0 = node.meta.root;
-  if (Math.abs(sw) < 0.05) { drawLayer(ctx, im, name, pos); return; }
-  const step = 6;
-  for (let y = 0; y < L.h; y += step) {
-    const t = Math.max(0, Math.min(1, (L.y + y + step / 2 - y0) / (L.y + L.h - y0)));
-    const dx = sw * t * t;
-    const h = Math.min(step + 1, L.h - y);
-    ctx.drawImage(im, 0, y, L.w, h, L.x - pos[0] + dx, L.y - pos[1] + y, L.w, h);
-  }
 }
 
 // ------------------------------------------------------------ eyes (guide §5-6)
@@ -326,22 +311,22 @@ export function buildNodes(layout) {
   add({ id: 'hands_pair', parent: 'torso', draw: drawPairedHands, z: 10.5, visible: false });
   // ---- head (pivot at the neck)
   add({ id: 'head', parent: 'torso', pos: [515, 256] });
-  add({ id: 'hair_back', parent: 'head', draw: drawSway, z: 1, meta: { layer: 'hair_back', root: 110, depth: 0.1, sway: 0.7, state: {} } });
-  add({ id: 'face_base', parent: 'head', layer: 'face_base', pos: [515, 256], z: 12, meta: { depth: 0.3 } });
+  add({ id: 'hair_back', parent: 'head', layer: 'hair_back', pos: [515, 256], z: 1, meta: { root: 110, sway: 0.7 } });
+  add({ id: 'face_base', parent: 'head', layer: 'face_base', pos: [515, 256], z: 12 });
   add({ id: 'face', parent: 'head', pos: [515, 256] });
   const F = (d) => add(Object.assign({ parent: 'face' }, d));
-  F({ id: 'blush_R', pos: [480, 210], draw: drawBlush, z: 13, meta: { depth: 0.4, state: {} } });
-  F({ id: 'blush_L', pos: [566, 210], draw: drawBlush, z: 13, meta: { depth: 0.4, state: {} } });
+  F({ id: 'blush_R', pos: [480, 210], draw: drawBlush, z: 13, meta: { state: {} } });
+  F({ id: 'blush_L', pos: [566, 210], draw: drawBlush, z: 13, meta: { state: {} } });
   const E = M.eyes;
-  F({ id: 'eye_R', pos: E.R.iris_c, draw: drawEye, z: 14, meta: { side: 'R', depth: 0.42, state: {} } });
-  F({ id: 'eye_L', pos: E.L.iris_c, draw: drawEye, z: 14, meta: { side: 'L', depth: 0.42, state: {} } });
+  F({ id: 'eye_R', pos: E.R.iris_c, draw: drawEye, z: 14, meta: { side: 'R', state: {} } });
+  F({ id: 'eye_L', pos: E.L.iris_c, draw: drawEye, z: 14, meta: { side: 'L', state: {} } });
   const bR = layout.layers.brow_R, bL = layout.layers.brow_L;
-  F({ id: 'brow_R', layer: 'brow_R', pos: [bR.x + bR.w / 2, bR.y + bR.h / 2], z: 14.2, meta: { depth: 0.42 } });
-  F({ id: 'brow_L', layer: 'brow_L', pos: [bL.x + bL.w / 2, bL.y + bL.h / 2], z: 14.2, meta: { depth: 0.42 } });
+  F({ id: 'brow_R', layer: 'brow_R', pos: [bR.x + bR.w / 2, bR.y + bR.h / 2], z: 14.2 });
+  F({ id: 'brow_L', layer: 'brow_L', pos: [bL.x + bL.w / 2, bL.y + bL.h / 2], z: 14.2 });
   const ms = layout.layers.mouth_smile;
-  F({ id: 'mouth', pos: [ms.x + ms.w / 2, ms.y + ms.h / 2], draw: drawMouth, z: 15, meta: { depth: 0.45, state: {} } });
-  add({ id: 'hair_front', parent: 'head', draw: drawSway, z: 16, meta: { layer: 'hair_front', root: 120, depth: 0.3, sway: 1, state: {} } });
-  add({ id: 'hat', parent: 'head', layer: 'hat', pos: [498, 70], z: 17, meta: { depth: 0.24 } });
+  F({ id: 'mouth', pos: [ms.x + ms.w / 2, ms.y + ms.h / 2], draw: drawMouth, z: 15, meta: { state: {} } });
+  add({ id: 'hair_front', parent: 'head', layer: 'hair_front', pos: [515, 256], z: 16, meta: { root: 120, sway: 1 } });
+  add({ id: 'hat', parent: 'head', layer: 'hat', pos: [515, 256], z: 17 });
   return n;
 }
 
@@ -354,6 +339,47 @@ export function spriteList(layout) {
     'mouth_grin', 'mouth_laugh', 'mouth_surprise', 'mouth_frown', 'mouth_cavity', 'teeth_upper', 'teeth_lower', 'tongue',
     'hands_clasped'].forEach(x => s.add(x));
   return [...s];
+}
+
+// ------------------------------------------------------------ warp deformers (3D turns)
+// Head turns are done the way Live2D rigs do them: every head layer is deformed over a
+// curved surface instead of being slid flat. A point at horizontal offset dx from the
+// head's axis sits at angle asin(dx/r) on the surface; turning adds yaw·cos(angle), so
+// the silhouette stays put while the interior slides around the curve: the side turning
+// toward the viewer widens and the far side compresses. Layers in front (bangs) use a
+// larger radius than the face and so travel further: that difference is the parallax.
+// Pitch works the same way vertically.
+const HEAD_C = [8, -84];
+const BRIM_Y = -150;                      // head-local y of the hat brim                 // head-local centre of the skull (≈ between the eyes)
+function surf(d, r, a) {                 // move offset d on a curve of radius r by angle a
+  if (Math.abs(d) >= r || r <= 0) return d;
+  const ph = Math.asin(d / r);
+  return r * Math.sin(ph + a * Math.cos(ph));
+}
+function sphereWarp(C, Rx, Ry, yaw, pitch, minK = 0.35) {
+  return (x, y) => {
+    const dx = x - C[0], dy = y - C[1];
+    const kx = Math.sqrt(Math.max(minK * minK, 1 - (dy / Ry) ** 2));
+    const ky = Math.sqrt(Math.max(minK * minK, 1 - (dx / Rx) ** 2));
+    return [C[0] + surf(dx, Rx * kx, yaw), C[1] + surf(dy, Ry * ky, pitch)];
+  };
+}
+// move a warp defined in a parent space into a child node's local space
+// limb warp in the limb node's space (origin at joint J0): squash along J0→J1 by k (past t0 of the
+// length) and widen across it by w, growing toward the far end
+function foreshorten(J0, J1, k, w, t0 = 0) {
+  const ux = J1[0] - J0[0], uy = J1[1] - J0[1], L = Math.hypot(ux, uy), u0 = ux / L, u1 = uy / L;
+  return (x, y) => {
+    const t = x * u0 + y * u1, s = -x * u1 + y * u0, f = Math.max(0, Math.min(1, t / L));
+    const tt = t > t0 * L ? t0 * L + (t - t0 * L) * k : t, ss = s * (1 + (w - 1) * Math.min(1, f * 1.5));
+    return [tt * u0 - ss * u1, tt * u1 + ss * u0];
+  };
+}
+const inNode = (W, at) => (x, y) => { const p = W(x + at[0], y + at[1]); return [p[0] - at[0], p[1] - at[1]]; };
+// local stretch of a warp at a point (how much a small feature there widens / narrows)
+function stretch(W, p) {
+  const a = W(p[0] - 1, p[1]), b = W(p[0] + 1, p[1]), c = W(p[0], p[1] - 1), d = W(p[0], p[1] + 1);
+  return [Math.hypot(b[0] - a[0], b[1] - a[1]) / 2, Math.hypot(d[0] - c[0], d[1] - c[1]) / 2];
 }
 
 // ------------------------------------------------------------ drivers
@@ -370,25 +396,48 @@ export class DemiDriver {
     const rig = this.rig, N = rig.nodes;
     this.t += dt;
     rig.reset();
-    // body
+    // body: lean + a cylindrical turn of the torso (Body_X) with the hips following at half strength
     N.root.at = [N.root.base.at[0], N.root.base.at[1] + P.Body_Y * -14];
     N.body.rot = P.Body_Z * 3;
-    N.torso.rot = P.Body_X * 4;
-    N.torso.at = [N.torso.base.at[0] + P.Body_X * 6, N.torso.base.at[1] + P.Breathing * -1.5];
+    N.torso.rot = P.Body_X * 1.5;
+    N.torso.at = [N.torso.base.at[0] + P.Body_X * 3, N.torso.base.at[1] + P.Breathing * -1.5];
     N.torso.sy = 1 + P.Breathing * 0.008;
     N.torso.sx = 1 - P.Breathing * 0.003;
-    // head turn: rotate/tilt + 2.5D parallax of the face layers
+    const by = P.Body_X * 14 * Math.PI / 180;
+    const TW = sphereWarp([0, -170], 128, 900, by, 0, 0.8);        // torso-local cylinder (axis at x = 512)
+    const PW = sphereWarp([0, 40], 120, 900, by * 0.5, 0, 0.8);    // pelvis-local
+    N.torso.warp = TW; N.pelvis.warp = PW;
+    for (const id of ['head', 'ribbon', 'shoulder_R', 'shoulder_L']) N[id].at = TW(...N[id].at);
+    N.ribbon.sx = stretch(TW, N.ribbon.base.at)[0];
+    for (const id of ['thigh_R', 'thigh_L']) N[id].at = PW(...N[id].at);
+    // head: tilt (rotation) + turn (spherical warp on every head layer)
     N.head.rot = P.Head_Z * 0.7 - P.Body_X * 3;
-    N.head.at = [N.head.base.at[0], N.head.base.at[1] + P.Head_Y * 0.25];
-    N.head.sx = 1 - Math.abs(P.Head_X) * 0.002;
-    for (const node of rig.order) {
-      const dep = node.meta.depth;
-      if (dep === undefined) continue;
-      node.at = [node.base.at[0] + P.Head_X * dep * 0.45, node.base.at[1] + P.Head_Y * dep * 0.3];
+    N.head.at = [N.head.at[0] + P.Head_X * 0.12, N.head.at[1] + P.Head_Y * 0.25];
+    const yaw = (P.Head_X * 0.6 + P.Body_X * 5) * Math.PI / 180, pitch = P.Head_Y * 0.5 * Math.PI / 180;
+    const FW = sphereWarp(HEAD_C, 100, 120, yaw, pitch);                    // face surface
+    const HW0 = sphereWarp(HEAD_C, 114, 132, yaw, pitch * 0.9);             // bangs sit in front of it
+    // the hat sits on the hairline: it moves with the bangs' surface at the brim, and the hair
+    // tucked under the brim moves with the hat, so nothing opens up between them
+    const brim = (x) => { const xc = Math.max(HEAD_C[0] - 100, Math.min(HEAD_C[0] + 100, x)), p = HW0(xc, BRIM_Y);
+      return [p[0] - xc, p[1] - BRIM_Y]; };
+    const HW = (x, y) => { const p = HW0(x, y), t = Math.max(0, Math.min(1, (BRIM_Y + 14 - y) / 28));
+      if (t <= 0) return p; const d = brim(x); return [p[0] + (x + d[0] - p[0]) * t, p[1] + (y + d[1] - p[1]) * t]; };
+    const BW0 = sphereWarp(HEAD_C, 112, 130, -yaw * 0.3, -pitch * 0.25);    // back hair turns the other way
+    // ...but not where the hat covers it: there it stays seated under the brim
+    const BW = (x, y) => { const p = BW0(x, y), w = Math.max(0, Math.min(1, (y - BRIM_Y) / 70));
+      const q = HW(x, y); return [q[0] + (p[0] - q[0]) * w, q[1] + (p[1] - q[1]) * w]; };
+    // hat: seated on the hairline, so it follows the bangs' surface at the brim (a cylinder band)
+    const CW = (x, y) => {
+      const d = brim(x), up = Math.max(0, Math.min(1, (BRIM_Y - 20 - y) / 70));
+      return [x + d[0] - Math.sin(yaw) * 8 * up, y + d[1] + Math.sin(pitch) * 6 * up];
+    };
+    this.headWarps = { FW, HW, BW, CW };
+    N.face_base.warp = FW; N.hat.warp = CW;
+    // small parts ride the face surface and take its local stretch
+    for (const id of ['eye_R', 'eye_L', 'brow_R', 'brow_L', 'mouth', 'blush_R', 'blush_L']) {
+      const n = N[id], st = stretch(FW, n.base.at);
+      n.at = FW(...n.base.at); n.sx = st[0]; n.sy = st[1];
     }
-    const turn = P.Head_X / 30;
-    N.eye_L.sx = N.brow_L.sx = 1 - Math.max(0, turn) * 0.12;
-    N.eye_R.sx = N.brow_R.sx = 1 - Math.max(0, -turn) * 0.12;
     // eyes
     const ey = (side) => Object.assign(N['eye_' + side].meta.state, {
       open: P['Eye_Open_' + side], gx: P.Eye_X, gy: P.Eye_Y, pupil: P.Pupil_Size, smile: P.Eye_Smile,
@@ -399,7 +448,7 @@ export class DemiDriver {
       const b = P['Brow_' + side], n = N['brow_' + side], inner = side === 'R' ? 1 : -1;
       n.at[1] += -b * 4 + Math.max(0, -P.Brow_Form) * 1.5;
       n.rot = inner * P.Brow_Form * -12 + inner * b * -3;
-      n.sy = 1 + Math.max(0, b) * 0.15;
+      n.sy *= 1 + Math.max(0, b) * 0.15;
     }
     // mouth
     Object.assign(N.mouth.meta.state, {
@@ -413,8 +462,14 @@ export class DemiDriver {
     this.prevHead = [P.Head_X, P.Head_Z];
     const hairTarget = P.Hair_Sway * 6 - hv[1] * 0.06 - hv[0] * 0.03 + P.Body_X * -3;
     const hs = this.hair.step(Math.max(-14, Math.min(14, hairTarget)), Math.min(dt, 0.05));
-    N.hair_front.meta.state.sway = hs * 0.9;
-    N.hair_back.meta.state.sway = hs * 0.9 * N.hair_back.meta.sway;
+    // hair: sway shear (crown fixed, tips move most) inside the head turn, like a physics warp nested in the XY warp
+    const HP = N.head.meta.pos;
+    const sway = (W, node, amt) => {
+      const L = LAYOUT.layers[node.sprite.slice(4)], y0 = node.meta.root - HP[1], y1 = L.y + L.h - HP[1];
+      return (x, y) => { const t = Math.max(0, Math.min(1, (y - y0) / (y1 - y0))); return W(x + amt * t * t, y); };
+    };
+    N.hair_front.warp = sway(HW, N.hair_front, hs * 0.9);
+    N.hair_back.warp = sway(BW, N.hair_back, hs * 0.6);
     const rb = this.ribbon.step(P.Ribbon_Sway * 8 - P.Body_X * 6 - P.Body_Z * 4, Math.min(dt, 0.05));
     N.ribbon.rot = rb * 0.8;
     // arms
@@ -423,6 +478,13 @@ export class DemiDriver {
       N[`shoulder_${side}`].rot = m * (P['Arm_Rotation_' + side] - ARM_REST) + P.Breathing * m * 0.5;
       N[`forearm_${side}`].rot = -m * P['Elbow_Bend_' + side] + m * 8;          // the drawing's elbow is bent ~8°
       N[`wrist_${side}`].rot = m * P['Wrist_Rotation_' + side];
+      // depth tricks (Live2D-style keyform warps): a forearm reaching toward the viewer gets shorter
+      // and a little wider toward the hand, the hand a little bigger; a raised upper arm gets thicker
+      const A = LAYOUT.meta.arms[side], reach = P['Arm_Reach_' + side] || 0;
+      N[`forearm_${side}`].warp = reach > 0.01 ? foreshorten(A.E, A.W, 1 - 0.5 * reach, 1 + 0.14 * reach) : null;
+      N[`wrist_${side}`].at = foreshorten(A.E, A.W, 1 - 0.5 * reach, 1)(...N[`wrist_${side}`].base.at);
+      const lift = Math.max(0, Math.min(1, (P['Arm_Rotation_' + side] - 25) / 60));
+      N[`upper_arm_${side}`].warp = lift > 0.01 ? foreshorten(A.P, A.E, 1 - 0.06 * lift, 1 + 0.12 * lift, 0.25) : null;
       const pose = P['Hand_Pose_' + side];
       const hand = N[`hand_${side}`];
       if (pose === 'hidden' || pose === 'clasped') hand.visible = false;
@@ -433,12 +495,13 @@ export class DemiDriver {
           hand.rot = ARMDIR[side] - (a.flip ? 180 - a.dir : a.dir);
           if (a.flip) hand.sx = -hand.sx;
         }
+        hand.sx *= 1 + 0.15 * reach; hand.sy *= 1 + 0.15 * reach;
       }
       const front = P['Arm_Front_' + side];
       const zb = front === 'face' ? 18 : front === 'back' ? 3 : 10;
       for (const id of [`upper_arm_${side}`, `forearm_${side}`, `hand_${side}`]) N[id].z = zb + (N[id].base.z - 10);
       if (front === 'face') N[`upper_arm_${side}`].z = 10.2;   // shoulder still sits under the face
-      if (P['Elbow_Bend_' + side] > 150) N[`forearm_${side}`].z = N[`upper_arm_${side}`].z + 0.05;   // folded: forearm comes toward the viewer
+      if (P['Elbow_Bend_' + side] > 150 || reach > 0.3) N[`forearm_${side}`].z = N[`upper_arm_${side}`].z + 0.05;   // folded: forearm comes toward the viewer
     }
     N.hands_pair.visible = P.Hand_Pose_R === 'clasped' && P.Hand_Pose_L === 'clasped';
     // legs

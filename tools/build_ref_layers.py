@@ -208,6 +208,20 @@ save("mouth_smile", m_img, m_a > 0, alpha_src=m_a, note="her own closed smile (s
 # face base: features painted out, skin continued up under the bangs
 face_full = face_vis | (poly([(452, 112), (500, 88), (560, 86), (600, 112), (604, 175), (592, 225), (560, 252),
                               (515, 264), (470, 250), (446, 220), (440, 165)]) & HEAD)
+# jaw line: the lowest dark outline pixel per column. Nothing of the face may hang below
+# it (the skin painted on under the hair would show past the jaw when the head turns).
+_jd = face_vis & (Vc < 90) & (YY > 205) & (YY < 278)
+jaw_y = np.full(Ww, -1)
+for _x in range(Ww):
+    _ys = np.where(_jd[:, _x])[0]
+    if len(_ys): jaw_y[_x] = _ys.max()
+_cols = np.where(jaw_y >= 0)[0]
+_xl, _xr = _cols.min(), _cols.max()
+jaw_y[:_xl] = jaw_y[_xl]; jaw_y[_xr + 1:] = jaw_y[_xr]
+jaw_y = np.round(ndi.median_filter(jaw_y.astype(float), 5)).astype(int)
+below_jaw = YY > jaw_y[None, :].repeat(Hh, 0)
+face_full &= ~(below_jaw & ~dil(~below_jaw, 1))
+face_alpha = (np.clip(cv2.GaussianBlur((~below_jaw).astype(np.float32), (0, 0), 0.7) * 2 - 0.5, 0, 1) * 255).astype(np.uint8)
 # what goes: the features, plus stray dark bits of lash flicks / eye corners around the eyes
 zone = dil(features, 2) | (dil(eye_feat, 5) & (Vc < 150) & face_vis)
 skin_known = face_vis & ~zone & skin_c
@@ -222,11 +236,18 @@ _w = (known & ~dil(eye_feat, 4)).astype(np.float32)
 local = cv2.GaussianBlur(base.astype(np.float32) * _w[..., None], (0, 0), 7) / np.maximum(cv2.GaussianBlur(_w, (0, 0), 7), 1e-3)[..., None]
 lid = cv2.GaussianBlur(dil(eye_feat, 2).astype(np.float32), (0, 0), 2)[..., None] * 0.7
 base = np.clip(base * (1 - lid) + local * lid, 0, 255).astype(np.uint8)
-save("face_base", base, face_full, alpha_src=np.where(face_vis, F[..., 3], 255).astype(np.uint8),
+base[below_jaw] = np.median(BGR[_jd], axis=0)          # the soft edge under the jaw fades in line colour, not skin
+save("face_base", base, face_full, alpha_src=np.minimum(np.where(face_vis, F[..., 3], 255), face_alpha).astype(np.uint8),
      note="face with eyes/brows/mouth removed; skin continued under hair")
 
 # hair: front = everything in the head that is not face or hat; back = generated silhouette
 hair_front = HEAD & ~face_vis & ~hat_m & ~dil(features, 1)
+NECK_X = (487, 543)
+neck_zone = below_jaw & (XX >= NECK_X[0]) & (XX <= NECK_X[1]) & (YY < 300)
+hair_front &= ~neck_zone                       # the shadowed neck under the chin belongs to the body
+# 1-2px slivers of jaw outline / skin left along the face edge would show as a dotted line once the face turns
+_op = cv2.morphologyEx(hair_front.astype(np.uint8), cv2.MORPH_OPEN, np.ones((4, 4), np.uint8)) > 0
+hair_front &= ~(dil(face_vis, 3) & ~_op)
 hair_img = BGR.copy()
 under_hat = hat_m & ~ero(hat_m | ~hat_zone, 0) | (hat_m & dil(hair_front, 14))
 hair_dark = np.array([42, 46, 70])                 # BGR dark brown
@@ -320,17 +341,27 @@ for s, m in arms.items():
 torso_img = fill_from(torso_img, TORSO & ~dil(~TORSO, 2) & (YY > 300), sockets, 6)
 torso_img = fill_from(torso_img, TORSO & ~_under, _under, 4)
 # neck continues up behind the chin
-neck_ext = poly([(493, 222), (537, 222), (540, 268), (490, 268)]) & ~TORSO
+# a tapered neck column from under the chin down into the collar, shaded darker toward
+# the chin (its cast shadow), with soft sides and a thin darker rim like the art's line work
 neck_px = TORSO & poly([(484, 252), (546, 252), (546, 276), (484, 276)]) & (Hc < 25) & (Vc > 150) & (Sc > 40)
 neck_col = np.median(BGR[neck_px], axis=0) if neck_px.sum() > 10 else skin_col * 0.8
-torso_img[neck_ext] = (neck_col * 0.82).astype(np.uint8)
+_cx = (NECK_X[0] + NECK_X[1]) / 2
+_hw = 22 + np.clip((YY - 200) / 70, 0, 1) * 6          # half width: 22 at the top, 28 at the collar
+_edge = _hw - np.abs(XX - _cx)                          # px inside the side edge
+neck_m = (_edge > -1) & (YY > 196) & (YY < 300)
+_shade = 0.62 + 0.3 * np.clip((YY - 236) / 30, 0, 1)
+_rim = 1 - 0.35 * np.clip(1 - _edge / 2.5, 0, 1)
+neck_img = np.clip(neck_col[None, None, :] * (_shade * _rim)[..., None], 0, 255).astype(np.uint8)
+neck_a = (np.clip(_edge + 0.5, 0, 1) * np.clip((YY - 196) / 8, 0, 1) * 255).astype(np.uint8)
+neck_ext = neck_m & ~TORSO
+torso_img[neck_ext] = neck_img[neck_ext]
 # bell + tie lifted off so it can sway
 RIB = [(496, 284), (531, 284), (549, 322), (553, 370), (499, 370), (493, 322)]
 rib = TORSO & poly(RIB)
 save("ribbon", BGR, rib, note="bell + tie")
 torso_img = fill_from(torso_img, TORSO & ~rib, rib & (YY > 300), 5)
 save("torso", torso_img, TORSO | sockets | neck_ext | _under,
-     alpha_src=np.where(TORSO, F[..., 3], 255).astype(np.uint8), note="jacket, collar, neck; sockets filled")
+     alpha_src=np.where(TORSO, F[..., 3], np.where(neck_ext, neck_a, 255)).astype(np.uint8), note="jacket, collar, neck; sockets filled")
 
 meta = dict(frame=[Ww, Hh], face_cx=FACE_CX, eyes=eye_info,
             arms={s: dict(P=list(map(float, m["P"])), E=list(map(float, m["E"])), W=list(map(float, m["W"])), dir=m["dir"]) for s, m in arms.items()},

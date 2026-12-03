@@ -85,7 +85,8 @@ export class Rig {
       if (n.draw) n.draw(ctx, n, this);
       else {
         const im = this.images[n.sprite];
-        if (im) ctx.drawImage(im, -n.pivot[0], -n.pivot[1]);
+        if (im && n.warp) drawWarped(ctx, im, n.pivot, n.warp, n.grid || 10);
+        else if (im) ctx.drawImage(im, -n.pivot[0], -n.pivot[1]);
       }
     }
     ctx.globalAlpha = 1;
@@ -106,6 +107,72 @@ export class Rig {
       ctx.fillStyle = '#ffd400';
       ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fill();
     }
+  }
+}
+
+// ---------------------------------------------------------------- mesh warp
+// Draws a sprite through a deformation (a "warp deformer"): the sprite is cut into a
+// grid of triangles, each mapped with its own affine transform. `fn(x, y)` maps a
+// point in the node's local space (sprite pixel minus pivot) to its deformed position.
+const occCache = new WeakMap();
+function occupancy(im, g) {
+  let byG = occCache.get(im);
+  if (!byG) occCache.set(im, (byG = {}));
+  if (byG[g]) return byG[g];
+  const W = im.width, H = im.height, occ = new Uint8Array(g * g).fill(1);
+  try {
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0);
+    const d = x.getImageData(0, 0, W, H).data;
+    occ.fill(0);
+    for (let y = 0; y < H; y += 2) for (let xx = 0; xx < W; xx += 2) if (d[(y * W + xx) * 4 + 3] > 4) {
+      const i = Math.min(g - 1, Math.floor(xx / W * g)), j = Math.min(g - 1, Math.floor(y / H * g));
+      occ[j * g + i] = 1;
+      // neighbours too, so cells touching an edge still draw it
+      if (i > 0) occ[j * g + i - 1] = 1; if (i < g - 1) occ[j * g + i + 1] = 1;
+      if (j > 0) occ[(j - 1) * g + i] = 1; if (j < g - 1) occ[(j + 1) * g + i] = 1;
+    }
+  } catch (e) { /* tainted (file://): draw every cell */ }
+  return (byG[g] = occ);
+}
+
+export function drawWarped(ctx, im, pivot, fn, g = 10) {
+  const W = im.width, H = im.height, occ = occupancy(im, g);
+  const m = ctx.getTransform(), pad = 1.3 / Math.max(1e-3, Math.hypot(m.a, m.b));
+  const sx = [], sy = [], dx = [], dy = [];
+  for (let j = 0; j <= g; j++) for (let i = 0; i <= g; i++) {
+    const u = W * i / g, v = H * j / g, k = j * (g + 1) + i;
+    sx[k] = u; sy[k] = v;
+    const p = fn(u - pivot[0], v - pivot[1]);
+    dx[k] = p[0]; dy[k] = p[1];
+  }
+  const tri = (a, b, c) => {
+    const s0x = sx[a], s0y = sy[a], s1x = sx[b] - s0x, s1y = sy[b] - s0y, s2x = sx[c] - s0x, s2y = sy[c] - s0y;
+    const d1x = dx[b] - dx[a], d1y = dy[b] - dy[a], d2x = dx[c] - dx[a], d2y = dy[c] - dy[a];
+    const den = s1x * s2y - s2x * s1y;
+    if (Math.abs(den) < 1e-9) return;
+    const A = (d1x * s2y - d2x * s1y) / den, C = (d2x * s1x - d1x * s2x) / den;
+    const B = (d1y * s2y - d2y * s1y) / den, D = (d2y * s1x - d1y * s2x) / den;
+    const E = dx[a] - A * s0x - C * s0y, F = dy[a] - B * s0x - D * s0y;
+    // clip to the destination triangle, nudged outward so neighbours overlap (no seams)
+    const cx = (dx[a] + dx[b] + dx[c]) / 3, cy = (dy[a] + dy[b] + dy[c]) / 3;
+    ctx.save();
+    ctx.beginPath();
+    for (const k of [a, b, c]) {
+      const ex = dx[k] - cx, ey = dy[k] - cy, l = Math.hypot(ex, ey) || 1;
+      ctx.lineTo(dx[k] + ex / l * pad, dy[k] + ey / l * pad);
+    }
+    ctx.closePath(); ctx.clip();
+    ctx.transform(A, B, C, D, E, F);
+    const x0 = Math.max(0, Math.floor(Math.min(sx[a], sx[b], sx[c])) - 1), y0 = Math.max(0, Math.floor(Math.min(sy[a], sy[b], sy[c])) - 1);
+    const x1 = Math.min(W, Math.ceil(Math.max(sx[a], sx[b], sx[c])) + 1), y1 = Math.min(H, Math.ceil(Math.max(sy[a], sy[b], sy[c])) + 1);
+    if (x1 > x0 && y1 > y0) ctx.drawImage(im, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
+    ctx.restore();
+  };
+  for (let j = 0; j < g; j++) for (let i = 0; i < g; i++) {
+    if (!occ[j * g + i]) continue;
+    const k = j * (g + 1) + i;
+    tri(k, k + 1, k + g + 2); tri(k, k + g + 2, k + g + 1);
   }
 }
 
