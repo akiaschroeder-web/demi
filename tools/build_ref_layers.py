@@ -390,9 +390,21 @@ hair_front &= np.isin(_hl, 1 + np.where(_hs >= 20)[0])
 hf_mask = hair_front | under_hat
 save("hair_under", hair_img, hair_under, alpha_src=(F[..., 3] * _wu).astype(np.uint8), note="strands behind the neck")
 _hf_alpha = _hf_alpha * _wf
+# the bun is at the back of the head: on a turn it swings round with the skull (out on one side, in and
+# behind the head on the other), so it is its own layer, drawn behind the face. It is everything left of
+# a line from the hat's left end down past the side lock (the same line the rig uses), split over ~2 px.
+BUN_LINE = ((445, 100), (392, 215))
+(_bx1, _by1), (_bx2, _by2) = BUN_LINE
+_bdx, _bdy = _bx2 - _bx1, _by2 - _by1
+_bleft = -((XX - _bx1) * _bdy - (YY - _by1) * _bdx) / np.hypot(_bdx, _bdy)     # px left of the line
+_wb = np.clip((_bleft + 1) / 2, 0, 1) * np.clip((252 - YY) / 4, 0, 1) * ~under_hat
+_bun_a = _hf_alpha * _wb
+save("hair_bun", hair_img, hf_mask & (_bun_a > 2), alpha_src=_bun_a.astype(np.uint8), note="the bun (back of the head)")
+_hf_alpha = _hf_alpha * (1 - _wb)
 save("hair_front", hair_img, hf_mask & (_hf_alpha > 2), alpha_src=_hf_alpha.astype(np.uint8),
-     note="bangs, side hair, bun, ribbon tail; extended under the hat")
-sil = ndi.binary_fill_holes(dil(hair_front | face_full | under_hat, 2)) & ~ero(hat_m, 6)
+     note="bangs, side hair, ribbon tail; extended under the hat")
+# the generated back hair leaves out the bun, which turns away from it
+sil = ndi.binary_fill_holes(dil((hair_front & (_wb < 0.5)) | face_full | under_hat, 2)) & ~ero(hat_m, 6)
 back = np.zeros_like(BGR); back[:] = hair_dark
 back = (back * (0.85 + 0.15 * np.clip((YY - 60) / 240.0, 0, 1))[..., None]).astype(np.uint8)
 save("hair_back", back, ero(sil, 10), alpha_src=np.full((Hh, Ww), 255, np.uint8), note="generated back-hair silhouette")

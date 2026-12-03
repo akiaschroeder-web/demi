@@ -98,17 +98,24 @@
    "h": 29,
    "note": "strands behind the neck"
   },
-  "hair_front": {
+  "hair_bun": {
    "x": 365,
+   "y": 95,
+   "w": 84,
+   "h": 134,
+   "note": "the bun (back of the head)"
+  },
+  "hair_front": {
+   "x": 386,
    "y": 57,
-   "w": 259,
+   "w": 238,
    "h": 248,
-   "note": "bangs, side hair, bun, ribbon tail; extended under the hat"
+   "note": "bangs, side hair, ribbon tail; extended under the hat"
   },
   "hair_back": {
-   "x": 373,
+   "x": 396,
    "y": 75,
-   "w": 243,
+   "w": 220,
    "h": 200,
    "note": "generated back-hair silhouette"
   },

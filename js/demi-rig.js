@@ -364,6 +364,7 @@ export function buildNodes(layout) {
   // ---- head (pivot at the neck)
   add({ id: 'head', parent: 'torso', pos: [515, 256] });
   add({ id: 'hair_back', parent: 'head', layer: 'hair_back', pos: [515, 256], z: 1, meta: { root: 110, sway: 0.7 } });
+  add({ id: 'hair_bun', parent: 'head', layer: 'hair_bun', pos: [515, 256], z: 1.5, meta: { root: 110 } });   // behind the face
   add({ id: 'hair_under', parent: 'head', layer: 'hair_under', pos: [515, 256], z: 7.85 });   // behind the neck
   add({ id: 'face_base', parent: 'head', layer: 'face_base', pos: [515, 256], z: 12 });
   add({ id: 'face', parent: 'head', pos: [515, 256] });
@@ -492,6 +493,20 @@ function turn3(x, y, z, a, b) {
   const k = (PERSP_D - z) / (PERSP_D - Z2);
   return [cx + X * k, cy + Y * k];
 }
+// a plain rigid turn about the neck (for what sits behind the outline)
+function rigid3(x, y, z, a, b) {
+  const cx = 8, cy = -84, dx = x - cx, dy = y - cy;
+  const X = dx * Math.cos(a) + z * Math.sin(a) + HEAD_SHIFT * Math.sin(a), Z = -dx * Math.sin(a) + z * Math.cos(a);
+  const Y = dy * Math.cos(b) + Z * Math.sin(b) + HEAD_SHIFT * 0.5 * Math.sin(b), Z2 = -dy * Math.sin(b) + Z * Math.cos(b);
+  const k = (PERSP_D - z) / (PERSP_D - Z2);
+  return [cx + X * k, cy + Y * k];
+}
+// the bun's split line (head-local; the same line as BUN_LINE in tools/build_ref_layers.py)
+const BUN_A = [-70, -156], BUN_B = [-123, -41], BUN_Z = -85;
+function bunLeft(x, y) {
+  const dx = BUN_B[0] - BUN_A[0], dy = BUN_B[1] - BUN_A[1];
+  return -((x - BUN_A[0]) * dy - (y - BUN_A[1]) * dx) / Math.hypot(dx, dy);
+}
 const BRIM_X = 98;
 function headModel(a, b) {
   const FW = (x, y) => turn3(x, y, faceZ(x, y), a, b);
@@ -508,7 +523,15 @@ function headModel(a, b) {
   };
   const CW = (x, y) => turn3(x, y, hatZ(x), a, b);
   const UW = (x, y) => turn3(x, y, -14, a, b);                       // strands behind the neck
-  return { FW, HW, BW, CW, UW };
+  // the bun: at the back of the head, so it turns as a solid round the neck (not pinned to the outline):
+  // out and into view on one side, in and behind the head on the other. Its depth runs from the hair's at
+  // the split line (so the two join) to well behind the skull at its far edge
+  const NW = (x, y) => {
+    const d = bunLeft(x, y), t = sm01(d / 45), z = hairFrontZ(x, y) * (1 - t) + BUN_Z * t;
+    const p = turn3(x, y, z, a, b), q = rigid3(x, y, z, a, b);
+    return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+  };
+  return { FW, HW, BW, CW, UW, NW };
 }
 // move a warp defined in a parent space into a child node's local space
 // limb warp in the limb node's space (origin at joint J0): squash along J0→J1 by k (past t0 of the
@@ -589,7 +612,7 @@ export class DemiDriver {
     N.head.rot = P.Head_Z * 0.7 - bodyX * 3 + (P.Head_X / 30) * (P.Head_Y / 30) * 6;
     N.head.at = [N.head.at[0], N.head.at[1] + P.Head_Y * 0.12];
     const yaw = (P.Head_X * 0.72 + bodyX * 5) * Math.PI / 180, pitch = P.Head_Y * 0.5 * Math.PI / 180;
-    const { FW, HW, BW, CW, UW } = headModel(yaw, pitch);
+    const { FW, HW, BW, CW, UW, NW } = headModel(yaw, pitch);
     N.hair_under.warp = UW;
     // neck: its own layer, so it stays under the chin: the top follows the chin (turn, tilt, nod)
     // and the twist fades toward the collar, like a cylinder twisting between skull and shoulders
@@ -656,6 +679,7 @@ export class DemiDriver {
     };
     N.hair_front.warp = sway(HW, N.hair_front, hs * 0.9);
     N.hair_back.warp = sway(BW, N.hair_back, hs * 0.6);
+    N.hair_bun.warp = sway(NW, N.hair_bun, hs * 0.5); N.hair_bun.grid = 12;
     const rb = this.ribbon.step(P.Ribbon_Sway * 8 - P.Body_X * 6 - P.Body_Z * 4, Math.min(dt, 0.05));
     N.ribbon.rot = rb * 0.8;
     // arms
