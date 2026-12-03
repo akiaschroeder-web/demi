@@ -259,7 +259,8 @@ _under |= dil(face_vis & ~zone & ~skin_c & (Vc < 190) & ~_nose_box & (YY < 236),
 _lit = known & skin_c & ~dil(eye_feat, 6)        # lit skin only: hair shadow and lash-corner greys read as dirt once revealed
 _wl = _lit.astype(np.float32)
 _smooth = cv2.GaussianBlur(BGR.astype(np.float32) * _wl[..., None], (0, 0), 14) / np.maximum(cv2.GaussianBlur(_wl, (0, 0), 14), 1e-3)[..., None]
-_smooth[cv2.GaussianBlur(_wl, (0, 0), 14) < 1e-3] = skin_col
+_ksm = np.clip(cv2.GaussianBlur(_wl, (0, 0), 14) / 0.08, 0, 1)[..., None]   # far from any lit skin: fade to the median skin (no hard edge)
+_smooth = _smooth * _ksm + skin_col * (1 - _ksm)
 _dvis = ndi.distance_transform_edt(~(face_vis & ~_under))
 _shade = 1 - 0.05 * np.clip(_dvis / 10, 0, 1)
 _fill = np.clip(_smooth * _shade[..., None], 0, 255)
@@ -269,13 +270,28 @@ base = np.where(_under[..., None], base * (1 - _bw) + _fill * _bw, base).astype(
 # hair and are left on the skin when it moves (looking up uncovers them most). Smooth thin detail away
 # on the outer cheeks: anything that stands out from a wide local average, away from the nose and mouth
 _bf = base.astype(np.float32)
+# what is left of the hair on the skin: strand edges and tips, the bangs' cast shadows, a lighter patch
+# where the bangs used to sit. The face layer keeps no line work above the bottom of the eyes (the eyes,
+# brows and hair are drawn over it), and none on the outer cheeks (the jaw line is repainted below):
+# both become smooth skin. The forehead takes the wide lit-skin field, shaded a touch toward the
+# hairline; the cheeks a tighter average of lit skin, so the blush stays.
 _wk = (face_vis & ~zone & (Vc > 200) & ~dil(face_vis & (Vc < 150), 2)).astype(np.float32)
-_loc = cv2.GaussianBlur(_bf * _wk[..., None], (0, 0), 4) / np.maximum(cv2.GaussianBlur(_wk, (0, 0), 4), 1e-3)[..., None]
-_dev = np.abs(_bf - _loc).sum(-1)
-_side = (np.abs(XX - 523) > 28) & (YY > _eye_top) & (YY < 238) & face_full & ~below_jaw & ~dil(eye_feat, 2) & (cv2.GaussianBlur(_wk, (0, 0), 4) > 0.45)
-_tip = dil(_side & (_dev > 28), 1) & _side
-_tw = np.clip(cv2.GaussianBlur(_tip.astype(np.float32), (0, 0), 0.8) * 2, 0, 1)[..., None]
-base = np.where((_tip[..., None] | (_tw > 0.05)) & _side[..., None], _bf * (1 - _tw) + _loc * _tw, _bf).astype(np.uint8)
+_sup = cv2.GaussianBlur(_wk, (0, 0), 5)
+_loc = cv2.GaussianBlur(_bf * _wk[..., None], (0, 0), 5) / np.maximum(_sup, 1e-3)[..., None]
+_wk = _wk * (np.abs(_bf - _loc).sum(-1) < 22)          # second pass without the strokes that stand out
+_sup = cv2.GaussianBlur(_wk, (0, 0), 5)
+_loc = cv2.GaussianBlur(_bf * _wk[..., None], (0, 0), 5) / np.maximum(_sup, 1e-3)[..., None]
+_ks = np.clip((_sup - 0.1) / 0.3, 0, 1)[..., None]
+_loc = _loc * _ks + _smooth * (1 - _ks)
+_EYE_BOT = 195
+_band_y = face_vis & (YY >= _EYE_BOT) & (YY < _EYE_BOT + 10) & (np.abs(XX - 523) < 40) & (Vc > 200) & ~zone
+_fcol = np.median(BGR[_band_y], axis=0)                      # the clean skin just under the eyes
+_fh = np.broadcast_to(_fcol, _bf.shape) * (1 - 0.05 * np.clip((_EYE_BOT - YY) / 60, 0, 1))[..., None]
+_tf = np.clip((_EYE_BOT + 4 - YY) / 10, 0, 1)[..., None]
+_tc = (np.clip((np.abs(XX - 523) - 22) / 8, 0, 1) * (YY >= _EYE_BOT - 4) * ~below_jaw)[..., None]
+_bf = _bf * (1 - _tc) + _loc * _tc
+_bf = _bf * (1 - _tf) + _fh * _tf
+base = np.where(face_full[..., None], _bf, base).clip(0, 255).astype(np.uint8)
 _din = ndi.distance_transform_edt(face_full)
 _edge_a = np.where(face_vis, 255, np.clip(_din / 6, 0, 1) * 255).astype(np.uint8)
 base[below_jaw] = np.median(BGR[_jd], axis=0)          # the soft edge under the jaw fades in line colour, not skin
@@ -308,11 +324,19 @@ hair_front &= ~neck_zone                       # the shadowed neck under the chi
 # 1-2px slivers of jaw outline / skin left along the face edge would show as a dotted line once the face turns
 _op = cv2.morphologyEx(hair_front.astype(np.uint8), cv2.MORPH_OPEN, np.ones((4, 4), np.uint8)) > 0
 hair_front &= ~(dil(face_vis, 3) & ~_op)
+# what is left of the face on the hair: skin seen between strands and bits of the eye corners. Inside the
+# face they go (the face layer is under them); outside it they take the hair's colour. The ears stay.
+_ears = (XX >= 430) & (XX <= 450) & (YY >= 186) & (YY <= 220)        # the left ear (the right one is under the hair)
+_skinish = (Vc > 185) & (Sc >= 15) & (Sc < 130) & ((Hc < 22) | (Hc > 168))
+_frag = hair_front & ~_ears & ((_skinish & dil(face_full, 10)) | (dil(eye_feat, 5) & ((Vc > 170) | (Vc < 45))))
+_frag = dil(_frag, 1) & hair_front & ~_ears & ((Vc > 150) | (Vc < 50) | _frag)
+_frag_in = _frag & face_full
+hair_front &= ~_frag_in
 hair_img = BGR.copy()
 # the hair's edge pixels against the face are part skin colour; once a turn slides the hair over something
 # else they show as a pale fringe, so the edge band takes its colour from the hair just inside it
 _band = hair_front & dil(face_vis, 2)
-hair_img = fill_from(hair_img, hair_front & ~_band, _band, 3)
+hair_img = fill_from(hair_img, hair_front & ~_band & ~_frag, _band | (_frag & hair_front), 3)
 under_hat = hat_m & ~ero(hat_m | ~hat_zone, 0) | (hat_m & dil(hair_front, 14))
 hair_dark = np.array([42, 46, 70])                 # BGR dark brown
 hair_img[under_hat] = hair_dark
@@ -339,6 +363,15 @@ hair_img = np.where(_rim, hair_img * 0.72, hair_img).astype(np.uint8)
 _hf_alpha = np.where(hair_front, F[..., 3], 255).astype(np.float32)
 _hf_alpha = np.where(_near, np.minimum(_hf_alpha, _soft * 255), _hf_alpha)
 hair_front = hair_front & ~(_near & (_soft <= 0.02)) | _grow
+# pale specks left along that edge (skin or eye-corner bits caught in the anti-aliasing) and any
+# crumbs cut off from the hair
+_pale = _near & ~_ears & (cv2.cvtColor(hair_img, cv2.COLOR_BGR2HSV)[..., 2] > 165)
+hair_front &= ~_pale
+_thin = hair_front & ~(cv2.morphologyEx(hair_front.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) > 0)
+hair_front &= ~(_thin & dil(eye_feat, 9))                 # lash flicks by the eye corners: thin, not hair
+_hl, _hn = ndi.label(hair_front)
+_hs = ndi.sum(np.ones_like(_hl), _hl, range(1, _hn + 1))
+hair_front &= np.isin(_hl, 1 + np.where(_hs >= 20)[0])
 hf_mask = hair_front | under_hat
 save("hair_under", hair_img, hair_under, alpha_src=(F[..., 3] * _uw).astype(np.uint8), note="strands behind the neck")
 _hf_alpha = _hf_alpha * (1 - _uw)
