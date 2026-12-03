@@ -496,6 +496,10 @@ export function setMirrorHair(v) { MIRROR_HAIR = v; }
 // the bun: the turn (deg) at which it has swung out to where the art draws it, and how far from the axis
 // it sits when mirrored to the picture's right (her right side is ~44 px slimmer, so it would float off)
 const BUN_FULL = 21.6, BUN_R_OFF = 118, BUN_L_OUT = 1.15;   // BUN_L_OUT: past the art's position, x the art's offset
+// how far the top of the neck follows the chin sideways. The head turns ON the neck (its pivot is at the
+// back of the skull, over the middle of the neck), so the chin swings across the neck rather than dragging
+// it along; following it more pulled the neck out of the collar at strong turns.
+const NECK_FOLLOW = 0.25;
 const MIRROR_ZONE = 16;     // Head_X past which a turn flips the head to that side (inside: keep the last side)
 // how much of the head turns as a solid. A point turns fully unless it is close to the outline, where
 // the turn fades out so the outline stays put. Fading it over the whole head (as before) made the side
@@ -660,12 +664,15 @@ export class DemiDriver {
       const tx = H.at[0] + cs * q[0] - sn * q[1], ty = H.at[1] + sn * q[0] + cs * q[1];
       const C0 = [H.base.at[0] + CH[0], H.base.at[1] + CH[1]], o = TW(...C0);
       // the chin swings over the neck (which twists only part of the way), uncovering its near side
-      const dX = (tx - o[0]) * 0.55, dY = ty - o[1], NX = H.base.at[0];   // torso-local
+      const dX = (tx - o[0]) * NECK_FOLLOW, dY = ty - o[1], NX = H.base.at[0];   // torso-local
       const sm = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
       N.torso.warp = TW;
-      // the neck layer sits behind the collar: its top follows the chin, the bottom stays in the collar
+      // the neck layer sits behind the collar: its top follows the chin, the bottom stays in the collar.
+      // The dark V of the collar opening is painted on the neck just under the chin, so everything from
+      // the chin line down is pinned to the collar (it used to ride up with the chin and float out of the
+      // collar on a nod or turn); only the neck above it, hidden under the jaw at rest, stretches
       N.neck.warp = (x, y) => {
-        const p = TW(x, y), wx = 0.35 + 0.65 * sm((C0[1] + 30 - y) / 36), wy = sm((C0[1] + 38 - y) / 40);
+        const p = TW(x, y), w = sm((C0[1] - 3 - y) / 34), wx = w, wy = w;
         return [p[0] + dX * wx, p[1] + dY * wy];
       };
     }

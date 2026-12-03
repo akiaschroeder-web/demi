@@ -49,7 +49,7 @@ Every layer keeps the coordinates it had in the 1024 × 1536 drawing, so the rig
 - **Eyes**: each eye is split into `eye_white` (sclera and clip mask), `iris` (her own pupil and highlights), `upper_lash` and a generated `eye_closed`.
 - **Arms**: cut at the shoulder seam into `upper_arm`, `forearm` (sleeve and cuff) and `hand` (her glove, extended up under the cuff). The jacket's shoulder sockets are filled so the shoulder never shows a hole when the arm moves.
 - **Torso**: the bell and tie are lifted into `ribbon` so they can sway.
-- **Neck**: its own layer, drawn behind the collar. It holds everything above the collar line plus a strip continuing down behind the collar, and it continues up behind the chin.
+- **Neck**: its own layer, drawn behind the collar. It holds everything above the collar line plus a strip continuing down behind the collar, and it continues up behind the chin. Only the part above the chin line moves: its top follows the chin up and down and a quarter of the way sideways (`NECK_FOLLOW`; the head turns on the neck, so the chin swings across it). Everything from the chin line down, including the dark V of the collar opening painted on it, stays pinned in the collar; before, that rode up with the chin and the neck slid out of the collar on strong turns and nods.
 - **Arm joints**: the wrist point is the centre of the cuff's opening, measured from the sleeve's width at the cuff, not the middle of the slanted cut line (which sits toward one corner).
 - **Legs**: `pelvis`, `thigh`, `shin` and `boot` for each side; the trousers are continued under the jacket hem.
 
