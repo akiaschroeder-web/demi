@@ -443,13 +443,22 @@ function faceHalfW(y) {
 }
 const sm01 = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 const NOSE = [8, -58], CHIN_Z = 42, NOSE_Z = 20;
-// depth of the face surface: an arch across each row (0 on the cheek outline, ~1.1x the row's
-// half-width at the centre line), the jaw coming forward toward the chin, a small nose bump
+// depth of the face surface. The face sits on the head's shell, a dome that only falls to 0 at the
+// hair's outline (HEAD_R from the centre line), with the face's own relief on top: a shallow arch across
+// each row that is 0 on the cheek outline, the jaw coming forward toward the chin, and the nose. So the
+// whole face travels a little on a turn (its outline too, under the side hair) and only the hair's
+// outline stays put. Pinning the cheek outline instead squeezed the far half to about half its width
+// and stretched the near half by half again, which read as a face sliding inside a fixed frame.
+const HEAD_R = 106, SHELL_Z = 45, RELIEF = 0.25, SHELL_P = 4, RELIEF_P = 3;
+function shellZ(x, y) {
+  const u = Math.abs(x - FACE_AXIS(y)) / HEAD_R;
+  return u >= 1 ? 0 : SHELL_Z * (1 - Math.pow(u, SHELL_P));
+}
 function faceZ(x, y) {
   const w = faceHalfW(y), u = Math.min(1, Math.abs(x - FACE_AXIS(y)) / w);
   const jaw = CHIN_Z * Math.pow(sm01((y + 42) / 51), 1.2);
   const nose = NOSE_Z * Math.exp(-(((x - NOSE[0]) / 9) ** 2) - (((y - NOSE[1]) / 15) ** 2));
-  return 1.1 * w * Math.sqrt(1 - u * u) + jaw + nose;
+  return shellZ(x, y) + RELIEF * 1.1 * w * (1 - Math.pow(u, RELIEF_P)) + jaw + nose;
 }
 // the skull: an ellipsoid round the face. Hair in front sits a little proud of it, back hair behind.
 const SK = { c: [8, -84], A: 108, B: 150, D: 96 };
@@ -457,15 +466,16 @@ function skullZ(x, y) {
   const dx = (x - SK.c[0]) / SK.A, dy = (y - SK.c[1]) / SK.B, e = dx * dx + dy * dy;
   return e < 1 ? SK.D * Math.sqrt(1 - e) : 0;
 }
-// hair in front: just proud of the face over the face (bangs, locks over the cheeks), falling to 0 at
-// the hair's own outline beside it (side locks hang at the side of the head and hardly travel)
+// hair in front: just proud of the face over the face (bangs, locks over the cheeks); beside the face it
+// follows the head's shell down to 0 at the hair's outline, which is what stays put
 function hairFrontZ(x, y) {
   const w = faceHalfW(y), d = Math.abs(x - FACE_AXIS(y));
-  // over the face it lies on the skin: a few px proud in the middle (bangs), flush at the cheeks so
-  // the locks lying on them stay put instead of sliding off and uncovering the skin beneath
-  const u = Math.min(1, d / w), zf = faceZ(Math.max(-w, Math.min(w, x - FACE_AXIS(y))) + FACE_AXIS(y), y) + 8 * (1 - u * u);
+  // locks lying over the side of the face take the depth of the skin a little further in (where the eye
+  // corner is), so they keep their place beside the eye instead of opening a gap of bare cheek
+  const u = Math.min(1, d / w), sx = Math.sign(x - FACE_AXIS(y)) || 1;
+  const zf = faceZ(FACE_AXIS(y) + sx * Math.max(0, Math.min(w, d) - 14 * sm01(u / 0.6)), y) + 8 * (1 - u * u);
   if (d <= w) return zf;
-  const out = y - SK.c[1] > 0 ? 0 : -20 * sm01((SK.c[1] - y) / 70);   // the bun sits behind
+  const out = shellZ(x, y) + (y - SK.c[1] > 0 ? 0 : -20 * sm01((SK.c[1] - y) / 70));   // the bun sits behind
   return zf + (out - zf) * sm01((d - w) / 26);
 }
 // back hair: the back of the skull, moving the other way (kept shallow: it only shows at the edges)
