@@ -95,7 +95,8 @@ export class DemiBehavior {
     this.posture = 0; this.nextPosture = 8;
     this.speech = null;
     this.idleEnabled = true;
-    this.lookAt = null;               // [x, y] in -1..1 from pointer
+    this.lookAt = null;               // [x, y] in -1..1 from pointer or camera
+    this.lookGain = [1, 1];           // how much of lookAt goes to [eyes, head]
     this.manual = new Set();          // params pinned by the UI sliders
     this.onState = null;
     this.hold = false;                // screenshots: keep timed states, no blinking
@@ -158,8 +159,9 @@ export class DemiBehavior {
       target.Hair_Sway += Math.sin(this.t * 0.9) * 0.12;
     }
     if (this.lookAt) {
-      target.Eye_X = this.lookAt[0]; target.Eye_Y = this.lookAt[1];
-      target.Head_X = this.lookAt[0] * 18; target.Head_Y = this.lookAt[1] * 10;
+      const [ge, gh] = this.lookGain;
+      target.Eye_X = this.lookAt[0] * ge; target.Eye_Y = this.lookAt[1] * ge;
+      target.Head_X = this.lookAt[0] * 18 * gh; target.Head_Y = this.lookAt[1] * 10 * gh;
     }
     // ---- gestures
     const g = S.gesture, gt = this.stateT;
