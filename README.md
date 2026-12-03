@@ -134,6 +134,7 @@ root ─ body ─┬─ pelvis ─┬─ thigh_R ─ shin_R ─ boot_R
 - **Arms (skinned)**: each arm is one mesh bent at the elbow, not two rigid cut-outs.
   - Points blend from the upper-arm transform to the forearm transform across a band around the elbow, so the sleeve bends round with no notch.
   - `Arm_Reach_*` foreshortens the forearm toward the viewer and widens it a little toward the hand, which also grows slightly.
+  - `Arm_Forward_*` swings the upper arm toward the viewer (elbow raised forward): it foreshortens, so the elbow and everything below it rise toward the shoulder. Without it a hand could not reach the chin (the thinking pose's finger sat on the collar); thinking now uses 0.42.
   - A raised upper arm gets thicker, as in Live2D's arm-thickness keyforms.
   - Pose angles are worked out from the joint geometry (see the comment in `demi-behavior.js`). The open palm and presenting gesture keep the elbow low with the forearm raised and the palm up at chest or shoulder height, as in the reference sheet. Thumbs-up and the wave raise the forearm beside the body.
 - **Secondary motion**: hair sways on a damped spring. The sway is a shear (crown fixed, tips moving most) nested inside the head warp, like a physics warp inside the XY warp. The bell ribbon swings on its own spring.
@@ -151,6 +152,7 @@ There are also some extras:
 - `Mouth_Mode`
 - `Arm_Front_*`
 - `Arm_Reach_*` (forearm toward the viewer)
+- `Arm_Forward_*` (upper arm toward the viewer, elbow raised forward)
 
 A negative `Elbow_Bend` swings the forearm outward and up, which is used for waving and presenting.
 

@@ -5,7 +5,7 @@
 import { PARAMS, defaultParams } from './demi-rig.js';
 import { approach } from './rig-runtime.js';
 
-const REST_ARMS = { Arm_Rotation_R: 0, Arm_Rotation_L: 0, Elbow_Bend_R: 8, Elbow_Bend_L: 8, Wrist_Rotation_R: 0, Wrist_Rotation_L: 0, Arm_Reach_R: 0, Arm_Reach_L: 0,
+const REST_ARMS = { Arm_Rotation_R: 0, Arm_Rotation_L: 0, Elbow_Bend_R: 8, Elbow_Bend_L: 8, Wrist_Rotation_R: 0, Wrist_Rotation_L: 0, Arm_Reach_R: 0, Arm_Reach_L: 0, Arm_Forward_R: 0, Arm_Forward_L: 0,
   Hand_Pose_R: 'resting', Hand_Pose_L: 'resting', Arm_Front_R: 'front', Arm_Front_L: 'front' };
 const CLASPED = { Arm_Rotation_R: -6, Arm_Rotation_L: -6, Elbow_Bend_R: 62, Elbow_Bend_L: 62, Hand_Pose_R: 'clasped', Hand_Pose_L: 'clasped' };
 // Pose geometry (degrees from hanging straight down, outward positive):
@@ -14,7 +14,7 @@ const CLASPED = { Arm_Rotation_R: -6, Arm_Rotation_L: -6, Elbow_Bend_R: 62, Elbo
 // open palm, forearm reaching toward the viewer (foreshortened), palm turned up
 const PALM_L = { Arm_Rotation_L: 6, Elbow_Bend_L: -100, Arm_Reach_L: 0.3, Hand_Pose_L: 'present', Wrist_Rotation_L: -25 };
 const PALM_R = { Arm_Rotation_R: 6, Elbow_Bend_R: -100, Arm_Reach_R: 0.3, Hand_Pose_R: 'present', Wrist_Rotation_R: -25 };
-const CHIN_R = { Arm_Rotation_R: -12, Elbow_Bend_R: 168, Wrist_Rotation_R: -8, Hand_Pose_R: 'idea', Arm_Front_R: 'face' };
+const CHIN_R = { Arm_Rotation_R: -12, Elbow_Bend_R: 168, Arm_Forward_R: 0.42, Wrist_Rotation_R: -8, Hand_Pose_R: 'idea', Arm_Front_R: 'face' };
 
 // target values per state; anything omitted falls back to the idle baseline
 export const STATES = {
@@ -29,7 +29,7 @@ export const STATES = {
     p: { ...REST_ARMS, Brow_Form: -0.35, Brow_L: -0.15, Brow_R: -0.15, Eye_Y: 0.35, Eye_Open_L: 0.85, Eye_Open_R: 0.85, Mouth_Form: 0, Head_Y: 5 }, gaze: 0.3 },
   speaking: { desc: 'Lip synchronization and natural gestures', p: { ...REST_ARMS, Mouth_Form: 0.45, Brow_L: 0.1, Brow_R: 0.1 }, talk: true },
   explaining: { desc: 'Open-palmed hand gestures',
-    p: { ...REST_ARMS, ...PALM_L, Arm_Rotation_L: 8, Elbow_Bend_L: -112, Arm_Reach_L: 0.25, Wrist_Rotation_L: -30, Mouth_Form: 0.5, Brow_L: 0.25, Brow_R: 0.25, Head_Z: 3 }, talk: true },
+    p: { ...REST_ARMS, ...PALM_L, Arm_Rotation_L: 8, Elbow_Bend_L: -85, Arm_Reach_L: 0.25, Wrist_Rotation_L: 45, Mouth_Form: 0.5, Brow_L: 0.25, Brow_R: 0.25, Head_Z: 3 }, talk: true },
   presenting: { desc: 'Points toward displayed information',
     p: { ...REST_ARMS, Arm_Rotation_R: 12, Elbow_Bend_R: -99, Arm_Reach_R: 0.2, Hand_Pose_R: 'present', Wrist_Rotation_R: -25, Eye_X: -0.55, Head_X: -9, Head_Z: -3, Body_X: -0.2, Mouth_Form: 0.6 } },
   confirming: { desc: 'Nod and gentle smile', dur: 1.6, next: 'idle', gesture: 'nod',

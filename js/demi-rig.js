@@ -28,6 +28,7 @@ export const PARAMS = {
   Elbow_Bend_R: [-150, 170, 8], Elbow_Bend_L: [-150, 170, 8],   // negative = forearm swings outward/up
   Wrist_Rotation_R: [-60, 60, 0], Wrist_Rotation_L: [-60, 60, 0],
   Arm_Reach_R: [0, 1, 0], Arm_Reach_L: [0, 1, 0],   // forearm pointing toward the viewer (foreshortened)
+  Arm_Forward_R: [0, 1, 0], Arm_Forward_L: [0, 1, 0],   // upper arm toward the viewer: elbow raised forward (foreshortened)
   Hip_Rotation_R: [-25, 45, 0], Hip_Rotation_L: [-25, 45, 0],
   Knee_Bend_R: [0, 90, 0], Knee_Bend_L: [0, 90, 0],
   Ankle_Rotation_R: [-30, 30, 0], Ankle_Rotation_L: [-30, 30, 0],
@@ -574,20 +575,23 @@ function foreshorten(J0, J1, k, w, t0 = 0) {
 // upper-arm transform to the forearm transform across a band around the elbow, so the sleeve
 // bends round instead of breaking. The forearm part is also foreshortened along its axis
 // (reach toward the viewer) and the upper arm thickens as it is raised.
-function armSkin(A, frDeg, reach, lift) {
+function armSkin(A, frDeg, reach, lift, fwd = 0) {
   const [Px, Py] = A.P, ex = A.E[0] - Px, ey = A.E[1] - Py, Lu = Math.hypot(ex, ey), u0 = ex / Lu, u1 = ey / Lu;
   const vx = A.W[0] - A.E[0], vy = A.W[1] - A.E[1], Lf = Math.hypot(vx, vy), v0 = vx / Lf, v1 = vy / Lf;
   const r = frDeg * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
-  const k = 1 - 0.5 * reach, wide = 1 + 0.14 * reach, thick = 1 + 0.12 * lift;
+  const k = 1 - 0.5 * reach, wide = 1 + 0.14 * reach, thick = 1 + 0.12 * lift + 0.15 * fwd;
+  // fwd: the upper arm swings toward the viewer (elbow raised forward), so it foreshortens and the elbow,
+  // and everything below it, rises toward the shoulder
+  const ku = 1 - 0.5 * fwd, Ex = ex * ku, Ey = ey * ku;
   const B = 16 + 10 * Math.min(1, Math.abs(frDeg) / 90);      // blend half-width (px), wider for sharper bends
   return (x, y) => {
     const ta = x * u0 + y * u1, sa = -x * u1 + y * u0;
     const sa2 = sa * (1 + (thick - 1) * Math.max(0, Math.min(1, ta / Lu * 1.5)));
-    const pux = ta * u0 - sa2 * u1, puy = ta * u1 + sa2 * u0;
+    const pux = ta * ku * u0 - sa2 * u1, puy = ta * ku * u1 + sa2 * u0;
     const qx = x - ex, qy = y - ey, tf = qx * v0 + qy * v1, sf = -qx * v1 + qy * v0;
     const tf2 = tf > 0 ? tf * k : tf, sf2 = sf * (1 + (wide - 1) * Math.max(0, Math.min(1, tf / Lf * 1.5)));
     const fx = tf2 * v0 - sf2 * v1, fy = tf2 * v1 + sf2 * v0;
-    const pfx = ex + c * fx - s * fy, pfy = ey + s * fx + c * fy;
+    const pfx = Ex + c * fx - s * fy, pfy = Ey + s * fx + c * fy;
     let w = (ta - (Lu - B)) / (2 * B); w = Math.max(0, Math.min(1, w)); w = w * w * (3 - 2 * w);
     return [pux + (pfx - pux) * w, puy + (pfy - puy) * w];
   };
@@ -763,7 +767,7 @@ export class DemiDriver {
       const fr = -m * P['Elbow_Bend_' + side] + m * 8;            // the drawing's elbow is bent ~8°
       const A = LAYOUT.meta.arms[side], reach = P['Arm_Reach_' + side] || 0;
       const lift = Math.max(0, Math.min(1, (P['Arm_Rotation_' + side] - 25) / 60));
-      const SK = armSkin(A, fr, reach, lift), E0 = [A.E[0] - A.P[0], A.E[1] - A.P[1]];
+      const SK = armSkin(A, fr, reach, lift, P['Arm_Forward_' + side] || 0), E0 = [A.E[0] - A.P[0], A.E[1] - A.P[1]];
       const fa = N[`forearm_${side}`], ua = N[`upper_arm_${side}`], wr = N[`wrist_${side}`];
       fa.rot = 0; ua.warp = SK; ua.grid = 16; fa.grid = 16;
       fa.warp = (x, y) => { const q = SK(x + E0[0], y + E0[1]); return [q[0] - E0[0], q[1] - E0[1]]; };
