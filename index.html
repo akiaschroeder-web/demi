@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Demi Puppet Rig</title>
+<style>
+  :root {
+    --bg: #0c1512; --panel: #12201b; --line: #24392f; --ink: #e4ece7; --dim: #8fa69a;
+    --gold: #d9a85b; --green: #3d8a5c; --glow: #5fe39a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { display: grid; grid-template-columns: minmax(0, 1fr) 380px; height: 100dvh; }
+  #stage { position: relative; min-height: 0; background:
+      radial-gradient(ellipse at 50% 35%, #173226 0%, var(--bg) 70%),
+      repeating-linear-gradient(0deg, transparent 0 39px, #ffffff08 39px 40px),
+      repeating-linear-gradient(90deg, transparent 0 39px, #ffffff08 39px 40px); }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+  #badge { position: absolute; left: 16px; top: 14px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--glow);
+    border: 1px solid #5fe39a55; padding: 4px 10px; border-radius: 999px; background: #0c151299; }
+  aside { background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  nav { display: flex; border-bottom: 1px solid var(--line); }
+  nav button { flex: 1; background: none; border: 0; color: var(--dim); padding: 12px 4px; font: inherit; cursor: pointer; border-bottom: 2px solid transparent; }
+  nav button.on { color: var(--ink); border-bottom-color: var(--gold); }
+  .tab { display: none; overflow: auto; padding: 14px 16px 40px; min-height: 0; flex: 1; }
+  .tab.on { display: block; }
+  .states { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .states button, .btn { background: #1a2d25; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; text-align: left; cursor: pointer; }
+  .states button small { display: block; color: var(--dim); font-size: 11px; line-height: 1.25; }
+  .states button.on { border-color: var(--gold); background: #2a2a1a; }
+  .btn.primary { background: var(--green); border-color: var(--green); text-align: center; }
+  h3 { margin: 18px 0 8px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--gold); }
+  h3:first-child { margin-top: 0; }
+  .row { display: grid; grid-template-columns: 128px 1fr 44px; gap: 8px; align-items: center; margin: 3px 0; font-size: 12px; }
+  .row label { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row.pinned label { color: var(--gold); }
+  .row output { text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }
+  input[type=range] { width: 100%; accent-color: var(--gold); }
+  select, textarea { width: 100%; background: #0f1a16; color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 6px; font: inherit; }
+  textarea { min-height: 90px; resize: vertical; }
+  .toggles { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 4px 0 8px; font-size: 13px; color: var(--dim); }
+  .check { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; font-size: 13px; }
+  .check input { margin-top: 3px; accent-color: var(--green); }
+  .check.auto span::after { content: " ✓ rig"; color: var(--glow); font-size: 11px; }
+  .bar { height: 6px; background: #0f1a16; border-radius: 3px; overflow: hidden; margin: 6px 0 12px; }
+  .bar i { display: block; height: 100%; background: var(--green); width: 0; transition: width .2s; }
+  .note { color: var(--dim); font-size: 12px; }
+  @media (max-width: 820px) {
+    body { grid-template-columns: 1fr; grid-template-rows: 58dvh 1fr; }
+    aside { border-left: 0; border-top: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="cv"></canvas><div id="badge">idle</div></div>
+<aside>
+  <nav><button data-tab="states" class="on">States</button><button data-tab="speak">Speak</button><button data-tab="params">Parameters</button><button data-tab="check">Checklist</button></nav>
+  <section class="tab on" id="tab-states">
+    <div class="toggles">
+      <label><input type="checkbox" id="t-idle" checked> Idle life</label>
+      <label><input type="checkbox" id="t-follow"> Follow pointer</label>
+      <label><input type="checkbox" id="t-debug"> Bones</label>
+    </div>
+    <h3>Behavioral states</h3>
+    <div class="states" id="states"></div>
+  </section>
+  <section class="tab" id="tab-speak">
+    <h3>Lip sync</h3>
+    <textarea id="say">Hello! I'm Demi, your assistant. How can I help you today?</textarea>
+    <div class="toggles">
+      <label><input type="checkbox" id="t-voice" checked> Use device voice</label>
+      <label>Mouth <select id="mmode" style="width:auto"><option value="sprite">premade shapes</option><option value="modular">layered (cavity/teeth/tongue)</option></select></label>
+    </div>
+    <div style="display:flex; gap:6px">
+      <button class="btn primary" id="speak" style="flex:1">Speak</button>
+      <button class="btn" id="explain">Explain</button>
+      <button class="btn" id="stop">Stop</button>
+    </div>
+    <h3>Visemes</h3>
+    <div class="states" id="visemes"></div>
+    <p class="note">Visemes pin the mouth sliders; press “Release pinned sliders” on the Parameters tab to hand control back.</p>
+  </section>
+  <section class="tab" id="tab-params">
+    <button class="btn" id="release" style="width:100%">Release pinned sliders</button>
+    <div id="params"></div>
+  </section>
+  <section class="tab" id="tab-check">
+    <div class="bar"><i id="cbar"></i></div>
+    <div class="note" id="ccount"></div>
+    <div id="checks"></div>
+    <button class="btn" id="ccopy" style="margin-top:10px">Copy checklist</button>
+  </section>
+</aside>
+<script type="module">
+import { Rig, Mat, loadImages } from './js/rig-runtime.js';
+import { buildNodes, spriteList, DemiDriver, defaultParams, PARAMS, HAND_POSES } from './js/demi-rig.js';
+import { DemiBehavior, STATES } from './js/demi-behavior.js';
+
+const q = new URLSearchParams(location.search);
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const images = await loadImages(spriteList(), './assets');
+const rig = new Rig(buildNodes(), images);
+const driver = new DemiDriver(rig);
+const P = defaultParams();
+const beh = new DemiBehavior(P);
+let debug = q.has('debug');
+window.demi = { rig, P, beh, driver };
+
+// ---- query-string hooks (used for screenshots / embedding)
+if (q.has('freeze')) beh.hold = true;
+if (q.get('idle') === '0') { beh.idleEnabled = false; document.getElementById('t-idle').checked = false; }
+if (q.get('state')) beh.setState(q.get('state'));
+if (q.get('mouth')) P.Mouth_Mode = q.get('mouth');
+if (q.get('p')) for (const kv of q.get('p').split(',')) {
+  const [k, v] = kv.split(':'); P[k] = isNaN(+v) ? v : +v; beh.manual.add(k);
+}
+
+// ---- render loop
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const fdt = q.has('freeze') ? 1 / 30 : dt;
+  beh.update(fdt);
+  driver.apply(P, fdt);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  const zoom = +(q.get('zoom') || 1);
+  const modelH = 900;                                   // hat top → boot soles, body units
+  const s = Math.min(cv.height * 0.96 / modelH, cv.width * 0.92 / 380) * zoom;
+  const focus = q.has('focus') ? +q.get('focus') : 40;  // body-unit y to center (-300 ≈ face)
+  const rootM = new Mat(s, 0, 0, s, cv.width / 2, cv.height / 2 - focus * s);
+  rig.render(ctx, rootM, { debug });
+  document.getElementById('badge').textContent = beh.state;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---- pointer follow
+cv.addEventListener('pointermove', (e) => {
+  if (!document.getElementById('t-follow').checked) return;
+  const r = cv.getBoundingClientRect();
+  beh.lookAt = [((e.clientX - r.left) / r.width) * 2 - 1, ((e.clientY - r.top) / r.height) * 2 - 1.3].map(v => Math.max(-1, Math.min(1, v)));
+});
+cv.addEventListener('pointerleave', () => { beh.lookAt = null; });
+document.getElementById('t-follow').onchange = (e) => { if (!e.target.checked) beh.lookAt = null; };
+document.getElementById('t-idle').onchange = (e) => { beh.idleEnabled = e.target.checked; };
+document.getElementById('t-debug').onchange = (e) => { debug = e.target.checked; };
+document.getElementById('t-debug').checked = debug;
+
+// ---- tabs
+for (const b of document.querySelectorAll('nav button')) b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.id === 'tab-' + b.dataset.tab));
+};
+
+// ---- states
+const sbox = document.getElementById('states');
+for (const [name, st] of Object.entries(STATES)) {
+  const b = document.createElement('button');
+  b.innerHTML = `${name[0].toUpperCase() + name.slice(1)}<small>${st.desc}</small>`;
+  b.onclick = () => { if (name === 'speaking') beh.speak(document.getElementById('say').value, { voice: document.getElementById('t-voice').checked }); else beh.setState(name); };
+  b.dataset.state = name;
+  sbox.appendChild(b);
+}
+beh.onState = (n) => sbox.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.state === n));
+beh.onState(beh.state);
+
+// ---- speech
+const voice = () => document.getElementById('t-voice').checked;
+document.getElementById('speak').onclick = () => beh.speak(document.getElementById('say').value, { voice: voice() });
+document.getElementById('explain').onclick = () => { beh.setState('explaining'); beh.speak(document.getElementById('say').value, { voice: voice() }); };
+document.getElementById('stop').onclick = () => { beh.stopSpeaking(); beh.setState('idle'); };
+document.getElementById('mmode').onchange = (e) => { P.Mouth_Mode = e.target.value; beh.manual.add('Mouth_Mode'); };
+const VSH = { A: [0.85, 0.62, 0], E: [0.42, 0.85, 0], I: [0.32, 0.72, 0], O: [0.62, 0.3, 1], U: [0.38, 0.2, 1], M: [0, 0.48, 0], F: [0.12, 0.6, 0], TH: [0.2, 0.55, 0] };
+const vbox = document.getElementById('visemes');
+for (const [k, v] of Object.entries(VSH)) {
+  const b = document.createElement('button'); b.textContent = k;
+  b.onclick = () => { [P.Mouth_Open, P.Mouth_Width, P.Mouth_Round] = v; ['Mouth_Open', 'Mouth_Width', 'Mouth_Round'].forEach(x => beh.manual.add(x)); syncSliders(); };
+  vbox.appendChild(b);
+}
+
+// ---- parameter sliders (guide §20)
+const groups = { Head: /^Head/, Eyes: /^(Eye|Pupil)/, Brows: /^Brow/, Mouth: /^(Mouth|Tongue|Teeth)/, 'Face extras': /^Blush/,
+  Body: /^(Body|Breathing|Hair|Ribbon)/, 'Right arm (screen left)': /_R$/, 'Left arm (screen right)': /_L$/ };
+const pbox = document.getElementById('params');
+const rows = {};
+const done = new Set();
+for (const [g, re] of Object.entries(groups)) {
+  const keys = Object.keys(PARAMS).filter(k => re.test(k) && !done.has(k));
+  const extra = g.startsWith('Right') ? ['Hand_Pose_R', 'Arm_Front_R'] : g.startsWith('Left') ? ['Hand_Pose_L', 'Arm_Front_L'] : [];
+  if (!keys.length && !extra.length) continue;
+  const h = document.createElement('h3'); h.textContent = g; pbox.appendChild(h);
+  for (const k of keys) {
+    done.add(k);
+    const [mn, mx] = PARAMS[k];
+    const row = document.createElement('div'); row.className = 'row';
+    row.innerHTML = `<label title="${k}">${k}</label><input type="range" min="${mn}" max="${mx}" step="${(mx - mn) / 200}"><output></output>`;
+    const inp = row.querySelector('input'), out = row.querySelector('output');
+    inp.oninput = () => { P[k] = +inp.value; beh.manual.add(k); };
+    rows[k] = { row, inp, out };
+    pbox.appendChild(row);
+  }
+  for (const k of extra) {
+    const row = document.createElement('div'); row.className = 'row';
+    const opts = k.startsWith('Hand') ? HAND_POSES : ['front', 'face', 'back'];
+    row.innerHTML = `<label>${k}</label><select>${opts.map(o => `<option>${o}</option>`).join('')}</select><output></output>`;
+    const sel = row.querySelector('select');
+    sel.onchange = () => { P[k] = sel.value; beh.manual.add(k); };
+    rows[k] = { row, sel };
+    pbox.appendChild(row);
+  }
+}
+function syncSliders() {
+  for (const [k, r] of Object.entries(rows)) {
+    r.row.classList.toggle('pinned', beh.manual.has(k));
+    if (r.inp) { if (document.activeElement !== r.inp) r.inp.value = P[k]; r.out.textContent = (+P[k]).toFixed(Math.abs(P[k]) >= 10 ? 0 : 2); }
+    else if (document.activeElement !== r.sel) r.sel.value = P[k];
+  }
+}
+setInterval(syncSliders, 120);
+document.getElementById('release').onclick = () => { beh.manual.clear(); syncSliders(); };
+
+// ---- final assembly checklist (guide). Items the rig already covers are pre-ticked.
+const CHECK = ['Extract all usable pieces from Sheet 1', 'Extract all usable pieces from Sheet 2', 'Remove background contamination and external glow',
+  'Normalize asset sizes and colors', 'Establish consistent left/right naming', 'Assemble the head and neck', 'Assemble rear and front hair',
+  'Attach the bellhop hat', 'Construct independently movable eyes', 'Create eye clipping masks', 'Configure eyelids and blinking',
+  'Attach independently movable eyebrows', 'Assemble mouth, teeth and tongue', 'Extract alternate speech shapes', 'Remove baked-in sleeves from torso',
+  'Assemble jacket and clothing details', 'Establish shoulder and elbow pivots', 'Configure interchangeable hand poses', 'Assemble pelvis and segmented legs',
+  'Attach boots and ankle pivots', 'Establish parent-child hierarchy', 'Configure dynamic rendering order', 'Test facial expressions', 'Test speech animation',
+  'Test arm and leg movements', 'Check joints for gaps and clipping', 'Configure idle animations', 'Configure behavioral animation states',
+  'Perform final visual consistency check'];
+const AUTO = new Set(CHECK.slice(0, 22).concat([CHECK[26], CHECK[27]]));
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem('demi-checklist') || '{}'); } catch (e) {}
+const cbox = document.getElementById('checks');
+function drawChecks() {
+  cbox.innerHTML = '';
+  let n = 0;
+  CHECK.forEach((c, i) => {
+    const on = saved[i] ?? AUTO.has(c);
+    if (on) n++;
+    const l = document.createElement('label'); l.className = 'check' + (AUTO.has(c) ? ' auto' : '');
+    l.innerHTML = `<input type="checkbox" ${on ? 'checked' : ''}><span>${c}</span>`;
+    l.querySelector('input').onchange = (e) => { saved[i] = e.target.checked; try { localStorage.setItem('demi-checklist', JSON.stringify(saved)); } catch (e) {} drawChecks(); };
+    cbox.appendChild(l);
+  });
+  document.getElementById('cbar').style.width = (100 * n / CHECK.length) + '%';
+  document.getElementById('ccount').textContent = `${n} / ${CHECK.length} completed · ${Math.round(100 * n / CHECK.length)}%`;
+}
+drawChecks();
+document.getElementById('ccopy').onclick = () => navigator.clipboard?.writeText(CHECK.map((c, i) => `[${(saved[i] ?? AUTO.has(c)) ? 'x' : ' '}] ${c}`).join('\n'));
+</script>
+</body>
+</html>

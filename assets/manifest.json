@@ -1,0 +1,872 @@
+{
+ "head_base": {
+  "w": 212,
+  "h": 254,
+  "note": "bald face; baked ears + nose highlight removed"
+ },
+ "ear_R": {
+  "w": 63,
+  "h": 90,
+  "note": "Demi's right ear (screen left)"
+ },
+ "ear_L": {
+  "w": 63,
+  "h": 90,
+  "note": "Demi's left ear (screen right)"
+ },
+ "nose": {
+  "w": 35,
+  "h": 48,
+  "note": "nose highlight / tip"
+ },
+ "neck": {
+  "w": 116,
+  "h": 110,
+  "note": ""
+ },
+ "chin_shadow": {
+  "w": 93,
+  "h": 40,
+  "note": "lower facial shading"
+ },
+ "chin_shadow_small": {
+  "w": 40,
+  "h": 14,
+  "note": ""
+ },
+ "blush_R": {
+  "w": 60,
+  "h": 26,
+  "note": "generated (sheet blush is a soft glow, not extractable)"
+ },
+ "blush_L": {
+  "w": 60,
+  "h": 26,
+  "note": "generated"
+ },
+ "hat": {
+  "w": 319,
+  "h": 196,
+  "note": "underside shadow removed"
+ },
+ "hair_rear_gathered": {
+  "w": 215,
+  "h": 302,
+  "note": "gathered rear hair + green ribbon"
+ },
+ "hair_back": {
+  "w": 266,
+  "h": 283,
+  "note": "large rounded rear mass"
+ },
+ "hair_bangs_main": {
+  "w": 292,
+  "h": 326,
+  "note": "large swept fringe"
+ },
+ "hair_side_R": {
+  "w": 154,
+  "h": 289,
+  "note": "framing lock, screen left"
+ },
+ "hair_side_L": {
+  "w": 94,
+  "h": 279,
+  "note": "framing lock, screen right"
+ },
+ "hair_strand_01": {
+  "w": 101,
+  "h": 295,
+  "note": ""
+ },
+ "hair_strand_02": {
+  "w": 123,
+  "h": 294,
+  "note": ""
+ },
+ "hair_strand_03": {
+  "w": 107,
+  "h": 238,
+  "note": ""
+ },
+ "hair_strand_04": {
+  "w": 125,
+  "h": 205,
+  "note": ""
+ },
+ "hair_strand_05": {
+  "w": 126,
+  "h": 187,
+  "note": ""
+ },
+ "eye_white_R": {
+  "w": 134,
+  "h": 106,
+  "note": "sclera + clipping mask"
+ },
+ "upper_lash_R": {
+  "w": 134,
+  "h": 106,
+  "note": "lash layer, same frame as eye_white"
+ },
+ "iris_R": {
+  "w": 93,
+  "h": 111,
+  "note": "baked pupil + reflections painted out"
+ },
+ "iris_baked_R": {
+  "w": 93,
+  "h": 111,
+  "note": "original iris with baked pupil"
+ },
+ "pupil_R": {
+  "w": 69,
+  "h": 70,
+  "note": "generated filled pupil sized from baked one"
+ },
+ "pupil_ring_R": {
+  "w": 37,
+  "h": 60,
+  "note": "sheet's open pupil ring"
+ },
+ "eye_highlight_main_R": {
+  "w": 44,
+  "h": 67,
+  "note": ""
+ },
+ "eye_highlight_small_R": {
+  "w": 20,
+  "h": 21,
+  "note": ""
+ },
+ "upper_eyelid_R": {
+  "w": 118,
+  "h": 37,
+  "note": ""
+ },
+ "eye_crease_R": {
+  "w": 109,
+  "h": 29,
+  "note": "thin lash/crease line"
+ },
+ "eye_closed_R": {
+  "w": 130,
+  "h": 41,
+  "note": ""
+ },
+ "eye_white_L": {
+  "w": 135,
+  "h": 106,
+  "note": "sclera + clipping mask"
+ },
+ "upper_lash_L": {
+  "w": 135,
+  "h": 106,
+  "note": "lash layer, same frame as eye_white"
+ },
+ "iris_L": {
+  "w": 94,
+  "h": 111,
+  "note": "baked pupil + reflections painted out"
+ },
+ "iris_baked_L": {
+  "w": 94,
+  "h": 111,
+  "note": "original iris with baked pupil"
+ },
+ "pupil_L": {
+  "w": 59,
+  "h": 70,
+  "note": "generated filled pupil sized from baked one"
+ },
+ "pupil_ring_L": {
+  "w": 37,
+  "h": 59,
+  "note": "sheet's open pupil ring"
+ },
+ "eye_highlight_main_L": {
+  "w": 45,
+  "h": 66,
+  "note": ""
+ },
+ "eye_highlight_small_L": {
+  "w": 25,
+  "h": 27,
+  "note": ""
+ },
+ "upper_eyelid_L": {
+  "w": 121,
+  "h": 42,
+  "note": ""
+ },
+ "eye_crease_L": {
+  "w": 110,
+  "h": 30,
+  "note": "thin lash/crease line"
+ },
+ "eye_closed_L": {
+  "w": 129,
+  "h": 42,
+  "note": ""
+ },
+ "eyebrow_neutral_R": {
+  "w": 110,
+  "h": 32,
+  "note": ""
+ },
+ "eyebrow_neutral_L": {
+  "w": 108,
+  "h": 31,
+  "note": ""
+ },
+ "eyebrow_raised_R": {
+  "w": 107,
+  "h": 37,
+  "note": ""
+ },
+ "eyebrow_raised_L": {
+  "w": 100,
+  "h": 37,
+  "note": ""
+ },
+ "eyebrow_lowered_R": {
+  "w": 103,
+  "h": 29,
+  "note": ""
+ },
+ "eyebrow_lowered_L": {
+  "w": 112,
+  "h": 33,
+  "note": ""
+ },
+ "mouth_cavity": {
+  "w": 131,
+  "h": 110,
+  "note": ""
+ },
+ "teeth_upper": {
+  "w": 119,
+  "h": 33,
+  "note": ""
+ },
+ "teeth_lower": {
+  "w": 106,
+  "h": 29,
+  "note": ""
+ },
+ "tongue": {
+  "w": 105,
+  "h": 66,
+  "note": ""
+ },
+ "mouth_neutral": {
+  "w": 95,
+  "h": 27,
+  "note": ""
+ },
+ "mouth_closed_smile": {
+  "w": 99,
+  "h": 31,
+  "note": ""
+ },
+ "mouth_smile_line": {
+  "w": 90,
+  "h": 25,
+  "note": ""
+ },
+ "mouth_small_open": {
+  "w": 84,
+  "h": 33,
+  "note": ""
+ },
+ "mouth_wide_small": {
+  "w": 88,
+  "h": 34,
+  "note": ""
+ },
+ "mouth_wide_medium": {
+  "w": 97,
+  "h": 42,
+  "note": ""
+ },
+ "mouth_wide_large": {
+  "w": 89,
+  "h": 56,
+  "note": ""
+ },
+ "mouth_round_small": {
+  "w": 40,
+  "h": 61,
+  "note": ""
+ },
+ "mouth_round_medium": {
+  "w": 60,
+  "h": 58,
+  "note": ""
+ },
+ "mouth_round_large": {
+  "w": 79,
+  "h": 55,
+  "note": ""
+ },
+ "mouth_pursed": {
+  "w": 65,
+  "h": 31,
+  "note": ""
+ },
+ "mouth_smile_open": {
+  "w": 90,
+  "h": 41,
+  "note": ""
+ },
+ "mouth_grin": {
+  "w": 105,
+  "h": 61,
+  "note": ""
+ },
+ "mouth_laugh": {
+  "w": 109,
+  "h": 61,
+  "note": ""
+ },
+ "mouth_surprise": {
+  "w": 47,
+  "h": 62,
+  "note": ""
+ },
+ "mouth_open_alt_01": {
+  "w": 99,
+  "h": 53,
+  "note": ""
+ },
+ "mouth_open_alt_02": {
+  "w": 97,
+  "h": 54,
+  "note": ""
+ },
+ "mouth_open_alt_03": {
+  "w": 92,
+  "h": 44,
+  "note": ""
+ },
+ "mouth_open_alt_04": {
+  "w": 91,
+  "h": 44,
+  "note": ""
+ },
+ "mouth_frown": {
+  "w": 95,
+  "h": 27,
+  "note": "generated: neutral mouth flipped"
+ },
+ "ribbon_baked": {
+  "w": 46,
+  "h": 68,
+  "note": "bell + tie lifted from jacket_front; pivot (22,2)"
+ },
+ "jacket_front": {
+  "w": 302,
+  "h": 364,
+  "note": "sleeves removed, cut edges re-outlined, ribbon lifted"
+ },
+ "jacket_front_with_sleeves": {
+  "w": 302,
+  "h": 360,
+  "note": "original, for reference only"
+ },
+ "jacket_back": {
+  "w": 294,
+  "h": 352,
+  "note": ""
+ },
+ "jacket_side_01": {
+  "w": 137,
+  "h": 324,
+  "note": ""
+ },
+ "jacket_side_02": {
+  "w": 131,
+  "h": 323,
+  "note": ""
+ },
+ "shirt_base": {
+  "w": 148,
+  "h": 291,
+  "note": ""
+ },
+ "collar_R": {
+  "w": 67,
+  "h": 64,
+  "note": ""
+ },
+ "collar_L": {
+  "w": 67,
+  "h": 65,
+  "note": ""
+ },
+ "neck_ribbon": {
+  "w": 152,
+  "h": 148,
+  "note": ""
+ },
+ "name_badge": {
+  "w": 103,
+  "h": 34,
+  "note": ""
+ },
+ "waist_trim_R": {
+  "w": 70,
+  "h": 29,
+  "note": ""
+ },
+ "waist_trim_L": {
+  "w": 71,
+  "h": 28,
+  "note": ""
+ },
+ "button_01": {
+  "w": 38,
+  "h": 36,
+  "note": ""
+ },
+ "button_02": {
+  "w": 39,
+  "h": 36,
+  "note": ""
+ },
+ "button_03": {
+  "w": 38,
+  "h": 36,
+  "note": ""
+ },
+ "button_04": {
+  "w": 39,
+  "h": 36,
+  "note": ""
+ },
+ "button_05": {
+  "w": 38,
+  "h": 36,
+  "note": ""
+ },
+ "button_06": {
+  "w": 38,
+  "h": 36,
+  "note": ""
+ },
+ "jacket_flap_R": {
+  "w": 73,
+  "h": 141,
+  "note": ""
+ },
+ "jacket_flap_L": {
+  "w": 73,
+  "h": 141,
+  "note": ""
+ },
+ "jacket_panel_R": {
+  "w": 88,
+  "h": 126,
+  "note": ""
+ },
+ "jacket_panel_L": {
+  "w": 92,
+  "h": 126,
+  "note": ""
+ },
+ "upper_arm_R": {
+  "w": 248,
+  "h": 82,
+  "note": "horizontal, shoulder at left"
+ },
+ "forearm_R": {
+  "w": 248,
+  "h": 82,
+  "note": "same frame as upper_arm"
+ },
+ "cuff_R": {
+  "w": 248,
+  "h": 82,
+  "note": "same frame as upper_arm"
+ },
+ "arm_straight_R": {
+  "w": 244,
+  "h": 78,
+  "note": "complete straight arm (sheet)"
+ },
+ "upper_arm_L": {
+  "w": 255,
+  "h": 83,
+  "note": "horizontal, shoulder at left"
+ },
+ "forearm_L": {
+  "w": 255,
+  "h": 83,
+  "note": "same frame as upper_arm"
+ },
+ "cuff_L": {
+  "w": 255,
+  "h": 83,
+  "note": "same frame as upper_arm"
+ },
+ "arm_straight_L": {
+  "w": 251,
+  "h": 81,
+  "note": "complete straight arm (sheet)"
+ },
+ "shoulder_R": {
+  "w": 54,
+  "h": 81,
+  "note": "skin joint foundation (hidden)"
+ },
+ "shoulder_L": {
+  "w": 54,
+  "h": 81,
+  "note": ""
+ },
+ "arm_bent_R": {
+  "w": 177,
+  "h": 122,
+  "note": "premade bent arm with cuff"
+ },
+ "arm_bent_L": {
+  "w": 177,
+  "h": 122,
+  "note": ""
+ },
+ "upper_arm_alt_R": {
+  "w": 116,
+  "h": 98,
+  "note": "sheet's separate upper arm segment"
+ },
+ "forearm_alt_R": {
+  "w": 98,
+  "h": 77,
+  "note": ""
+ },
+ "hand_point": {
+  "w": 70,
+  "h": 112,
+  "note": ""
+ },
+ "hand_grip_R": {
+  "w": 70,
+  "h": 88,
+  "note": ""
+ },
+ "hand_grip_L": {
+  "w": 69,
+  "h": 87,
+  "note": ""
+ },
+ "hand_resting_R": {
+  "w": 62,
+  "h": 99,
+  "note": ""
+ },
+ "hand_resting_L": {
+  "w": 65,
+  "h": 100,
+  "note": ""
+ },
+ "hand_resting_alt": {
+  "w": 63,
+  "h": 97,
+  "note": ""
+ },
+ "hand_relaxed_R": {
+  "w": 107,
+  "h": 98,
+  "note": ""
+ },
+ "hand_relaxed_L": {
+  "w": 106,
+  "h": 93,
+  "note": ""
+ },
+ "hand_loose": {
+  "w": 86,
+  "h": 94,
+  "note": ""
+ },
+ "hand_fist_R": {
+  "w": 70,
+  "h": 69,
+  "note": ""
+ },
+ "hand_fist_L": {
+  "w": 72,
+  "h": 66,
+  "note": ""
+ },
+ "hand_ok": {
+  "w": 91,
+  "h": 124,
+  "note": ""
+ },
+ "hand_thumbsup": {
+  "w": 52,
+  "h": 100,
+  "note": ""
+ },
+ "hand_peace": {
+  "w": 67,
+  "h": 125,
+  "note": ""
+ },
+ "hand_idea": {
+  "w": 62,
+  "h": 114,
+  "note": ""
+ },
+ "hand_back_R": {
+  "w": 64,
+  "h": 90,
+  "note": ""
+ },
+ "hand_back_L": {
+  "w": 62,
+  "h": 89,
+  "note": ""
+ },
+ "hand_fist_raised": {
+  "w": 66,
+  "h": 108,
+  "note": ""
+ },
+ "hand_present_R": {
+  "w": 72,
+  "h": 64,
+  "note": ""
+ },
+ "hand_present_L": {
+  "w": 70,
+  "h": 64,
+  "note": ""
+ },
+ "hands_clasped": {
+  "w": 141,
+  "h": 121,
+  "note": ""
+ },
+ "hand_bent_wrist": {
+  "w": 128,
+  "h": 81,
+  "note": ""
+ },
+ "hand_point_mirror": {
+  "w": 70,
+  "h": 112,
+  "note": "mirrored counterpart (generated)"
+ },
+ "hand_loose_mirror": {
+  "w": 86,
+  "h": 94,
+  "note": "mirrored counterpart (generated)"
+ },
+ "hand_ok_mirror": {
+  "w": 91,
+  "h": 124,
+  "note": "mirrored counterpart (generated)"
+ },
+ "hand_thumbsup_mirror": {
+  "w": 52,
+  "h": 100,
+  "note": "mirrored counterpart (generated)"
+ },
+ "hand_peace_mirror": {
+  "w": 67,
+  "h": 125,
+  "note": "mirrored counterpart (generated)"
+ },
+ "hand_idea_mirror": {
+  "w": 62,
+  "h": 114,
+  "note": "mirrored counterpart (generated)"
+ },
+ "hand_fist_raised_mirror": {
+  "w": 66,
+  "h": 108,
+  "note": "mirrored counterpart (generated)"
+ },
+ "hand_resting_alt_mirror": {
+  "w": 63,
+  "h": 97,
+  "note": "mirrored counterpart (generated)"
+ },
+ "hand_wave_R": {
+  "w": 59,
+  "h": 143,
+  "note": "split from paired open hands"
+ },
+ "hand_wave_L": {
+  "w": 61,
+  "h": 143,
+  "note": ""
+ },
+ "hands_open_pair": {
+  "w": 116,
+  "h": 144,
+  "note": ""
+ },
+ "hand_palm_R": {
+  "w": 46,
+  "h": 148,
+  "note": "split from palms-together pair"
+ },
+ "hand_palm_L": {
+  "w": 53,
+  "h": 141,
+  "note": ""
+ },
+ "hands_palms_pair": {
+  "w": 95,
+  "h": 148,
+  "note": ""
+ },
+ "trousers_front": {
+  "w": 159,
+  "h": 435,
+  "note": ""
+ },
+ "pelvis": {
+  "w": 159,
+  "h": 435,
+  "note": "trousers top; crotch y=188"
+ },
+ "thigh_R": {
+  "w": 159,
+  "h": 435,
+  "note": "same frame as trousers_front"
+ },
+ "shin_R": {
+  "w": 159,
+  "h": 435,
+  "note": "same frame as trousers_front"
+ },
+ "thigh_L": {
+  "w": 159,
+  "h": 435,
+  "note": "same frame as trousers_front"
+ },
+ "shin_L": {
+  "w": 159,
+  "h": 435,
+  "note": "same frame as trousers_front"
+ },
+ "_trousers": {
+  "crotch": 188,
+  "knee": 304,
+  "midx": 78
+ },
+ "trousers_back": {
+  "w": 157,
+  "h": 435,
+  "note": ""
+ },
+ "trousers_side_01": {
+  "w": 95,
+  "h": 435,
+  "note": ""
+ },
+ "trousers_side_02": {
+  "w": 108,
+  "h": 435,
+  "note": ""
+ },
+ "thigh_alt_R": {
+  "w": 106,
+  "h": 214,
+  "note": ""
+ },
+ "thigh_alt_L": {
+  "w": 94,
+  "h": 196,
+  "note": ""
+ },
+ "knee_overlap_R": {
+  "w": 73,
+  "h": 103,
+  "note": ""
+ },
+ "knee_overlap_L": {
+  "w": 73,
+  "h": 102,
+  "note": ""
+ },
+ "leg_bent_R": {
+  "w": 111,
+  "h": 204,
+  "note": ""
+ },
+ "leg_bent_L": {
+  "w": 124,
+  "h": 212,
+  "note": ""
+ },
+ "leg_bent_large_R": {
+  "w": 153,
+  "h": 101,
+  "note": ""
+ },
+ "leg_bent_large_L": {
+  "w": 114,
+  "h": 74,
+  "note": ""
+ },
+ "shin_alt_R": {
+  "w": 63,
+  "h": 97,
+  "note": ""
+ },
+ "knee_alt": {
+  "w": 87,
+  "h": 108,
+  "note": ""
+ },
+ "boot_front_R": {
+  "w": 77,
+  "h": 134,
+  "note": ""
+ },
+ "boot_front_L": {
+  "w": 74,
+  "h": 129,
+  "note": ""
+ },
+ "boot_side_R": {
+  "w": 127,
+  "h": 130,
+  "note": ""
+ },
+ "boot_side_L": {
+  "w": 132,
+  "h": 132,
+  "note": ""
+ },
+ "boot_back_R": {
+  "w": 72,
+  "h": 131,
+  "note": ""
+ },
+ "boot_angle_R": {
+  "w": 108,
+  "h": 132,
+  "note": ""
+ },
+ "boot_angle_L": {
+  "w": 100,
+  "h": 130,
+  "note": ""
+ },
+ "boot_angle_alt": {
+  "w": 111,
+  "h": 127,
+  "note": ""
+ },
+ "boot_back_L": {
+  "w": 72,
+  "h": 131,
+  "note": "mirrored"
+ }
+}
