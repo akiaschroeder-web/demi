@@ -482,13 +482,19 @@ const PERSP_D = 1100;
 // round it, the whole head (hair, outline and all) travels HEAD_SHIFT*sin(turn) toward the turn. Without it
 // the hair's outline stood still and only the face moved inside it.
 const HEAD_SHIFT = 26;
+// how much of the head turns as a solid. A point turns fully unless it is close to the outline, where
+// the turn fades out so the outline stays put. Fading it over the whole head (as before) made the side
+// turning toward the viewer stretch ~1.4x and the near eye grow ~28% (a real head: ~8%), so the face
+// looked puffed up; now only the outer rim (where cos of the surface angle < TURN_RIM) takes the stretch.
+const TURN_RIM = 0.6;
+function rimW(c) { const t = Math.min(1, c / TURN_RIM); return t * (2 - t); }
 function turn3(x, y, z, a, b) {
   const cx = 8, cy = -84, dx = x - cx;
   let r = Math.hypot(dx, z), th = Math.atan2(dx, z);
-  th += a * Math.abs(Math.cos(th));
+  th += a * rimW(Math.abs(Math.cos(th)));
   const X = r * Math.sin(th) + HEAD_SHIFT * Math.sin(a), Z = r * Math.cos(th), dy = y - cy;
   r = Math.hypot(dy, Z); let ps = Math.atan2(dy, Z);
-  ps += b * Math.abs(Math.cos(ps));
+  ps += b * rimW(Math.abs(Math.cos(ps)));
   const Y = r * Math.sin(ps) + HEAD_SHIFT * 0.5 * Math.sin(b), Z2 = r * Math.cos(ps);
   const k = (PERSP_D - z) / (PERSP_D - Z2);
   return [cx + X * k, cy + Y * k];
