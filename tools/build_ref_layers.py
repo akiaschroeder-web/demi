@@ -22,20 +22,7 @@ FIG = F[..., 3] > 128
 HSV = cv2.cvtColor(BGR, cv2.COLOR_BGR2HSV).astype(int)
 Hc, Sc, Vc = HSV[..., 0], HSV[..., 1], HSV[..., 2]
 YY, XX = np.mgrid[0:Hh, 0:Ww]
-# outer silhouette: the cut keeps a few px of background glow outside the line art.
-# The RGB under transparent pixels is still that glow, so peel edge pixels that match
-# their transparent neighbours' colour; the dark outline stops the peel.
-_f = BGR.astype(np.float32)
-for _ in range(4):
-    _bg = (~FIG).astype(np.float32)
-    _cnt = cv2.boxFilter(_bg, -1, (3, 3), normalize=False)
-    _sum = cv2.boxFilter(_f * _bg[..., None], -1, (3, 3), normalize=False)
-    _edge = FIG & (_cnt > 0)
-    _bgc = _sum / np.maximum(_cnt, 1)[..., None]
-    _rm = _edge & (np.linalg.norm(_f - _bgc, axis=2) < 30) & (_f.max(2) >= 52)      # never eat the dark line art
-    if not _rm.any(): break
-    FIG = FIG & ~_rm
-F[..., 3] = np.where(FIG, F[..., 3], 0)
+# (edge glow is already un-mixed by cut_apose.py, which uses the source's own soft alpha)
 HSV = cv2.cvtColor(BGR, cv2.COLOR_BGR2HSV).astype(int)
 Hc, Sc, Vc = HSV[..., 0], HSV[..., 1], HSV[..., 2]
 MX = 1023                                         # mirror: x_L = MX - x_R
@@ -89,11 +76,30 @@ def fill_from(img, known, region, r=5):
     return out
 
 
+def ink(region, ref_bgr, dark=45.0):
+    """line art as a soft layer: alpha from how much darker than `ref_bgr` (the skin) a pixel is,
+    colour un-mixed against that skin so no skin-coloured fringe comes along"""
+    ref = np.asarray(ref_bgr, np.float32)
+    vref = float(ref.max())
+    a = np.clip((vref - Vc.astype(np.float32)) / (vref - dark), 0, 1) * region
+    a = np.where(a > 0.06, a, 0)
+    f = BGR.astype(np.float32)
+    col = np.clip((f - (1 - a)[..., None] * ref) / np.maximum(a, 0.35)[..., None], 0, 255).astype(np.uint8)
+    return col, (a * 255).astype(np.uint8)
+
+
 # =========================================================== head
-head_poly = poly([(350, 0), (690, 0), (690, 245), (640, 262), (626, 302), (572, 302), (562, 266), (548, 250),
-                  (515, 262), (482, 250), (466, 266), (455, 302), (398, 302), (350, 262)])
+head_poly = poly([(350, 0), (690, 0), (690, 245), (640, 262), (626, 304), (552, 304), (550, 262),
+                  (515, 265), (481, 262), (479, 304), (398, 304), (350, 262)])     # hugs the collar
 HEAD = FIG & head_poly
+_hairish = ((Hc < 25) | (Hc > 160)) & (Sc > 25) & (Vc > 30) & (Vc < 205) & ~((Sc > 110) & (Vc > 140))
+HEAD &= ~((YY > 284) & ((XX < 481) | (XX > 549)) & ~_hairish)      # shoulder tops stay with the jacket
+_l, _n = ndi.label(HEAD)
+_keep = np.unique(_l[HEAD & (YY < 280)])
+HEAD = np.isin(_l, _keep[_keep > 0])                                 # no loose specks below the hair
+HAIR_LOW = FIG & head_poly & ~HEAD & (YY > 270)                       # handed back to the torso
 skin_c = FIG & (Vc > 195) & (Sc >= 16) & (Sc < 115) & ((Hc < 25) | (Hc > 165))
+SKIN_REF = np.median(BGR[skin_c & poly([(470, 150), (580, 150), (580, 240), (470, 240)])], axis=0)
 lbl, n = ndi.label(skin_c & HEAD)
 sizes = ndi.sum(skin_c & HEAD, lbl, range(1, n + 1))
 face_skin = np.isin(lbl, [i + 1 for i, s in enumerate(sizes) if s > 400])
@@ -118,6 +124,7 @@ MOUTH_BOX = (484, 214, 540, 238)
 FACE_CX = 523                                     # face is drawn ~11px right of body centre
 
 features = np.zeros_like(FIG)
+eye_feat = np.zeros_like(FIG)
 eye_info = {}
 for side, (x0, y0, x1, y1) in EYE_BOX.items():
     box = np.zeros_like(FIG); box[y0:y1, x0:x1] = True
@@ -126,6 +133,14 @@ for side, (x0, y0, x1, y1) in EYE_BOX.items():
     em = cv2.morphologyEx((white | irisc).astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))) > 0
     em = ndi.binary_fill_holes(em)
     lbl, n = ndi.label(em); em = lbl == (1 + np.argmax(ndi.sum(em, lbl, range(1, n + 1))))
+    # hair strands that cross the eye stay with the hair: brown pixels connected to hair outside the eye
+    hairlike = ((Hc < 25) | (Hc > 160)) & (Sc > 45) & (Vc > 45) & (Vc < 150) & ~irisc
+    hl = hairlike & dil(em, 3)
+    lbl, n = ndi.label(hl)
+    out_ids = np.unique(lbl[hl & ~dil(em, 1)])
+    strand = np.isin(lbl, out_ids[out_ids > 0]) & em
+    strand = dil(strand, 1) & em & ~irisc
+    em &= ~strand
     green = em & irisc
     gy, gx = np.where(green)
     cnt = np.stack([gx, gy], 1).astype(np.float32)
@@ -143,8 +158,11 @@ for side, (x0, y0, x1, y1) in EYE_BOX.items():
     lash = dil(lash, 1) & (Vc < 170) & ~em | lash
     lbl, n = ndi.label(lash); sizes = ndi.sum(lash, lbl, range(1, n + 1))
     lash = np.isin(lbl, 1 + np.where(sizes >= 12)[0]) & dil(em, 5)
-    features |= dil(em | lash, 2)
-    lash_l = lash
+    lash_core = lash & (Vc < 95)
+    lash_reg = dil(lash_core, 2) & ~em & (YY <= top[None, :] + 2)
+    features |= em | lash_core
+    eye_feat |= em | lash_core
+    lash_img, lash_a = ink(lash_reg, SKIN_REF)
     sclera_m = em
     sclera_img = BGR.copy()
     open_px = sclera_m & ~iris & (Vc > 150)
@@ -155,7 +173,7 @@ for side, (x0, y0, x1, y1) in EYE_BOX.items():
     fillc = np.clip(scol[None, None, :] * shade, 0, 255).astype(np.uint8)
     sclera_img[iris] = fillc[iris]
     save(f"eye_white_{side}", sclera_img, sclera_m, note="sclera + clip mask; iris painted out")
-    save(f"upper_lash_{side}", BGR, lash_l, note="upper lash, same frame as eye_white")
+    save(f"upper_lash_{side}", lash_img, lash_a > 0, alpha_src=lash_a, note="upper lash (soft ink), same frame as eye_white")
     save(f"iris_{side}", BGR, iris, note="iris with its own pupil + highlights")
     eye_info[side] = dict(iris_c=[float(ecx), float(ecy)], iris_r=[float(ea / 2), float(eb / 2)])
     # generated closed eye: the upper lash flattened onto the lower lid line
@@ -171,8 +189,9 @@ box = np.zeros_like(FIG); box[by0:by1, bx0:bx1] = True
 brow = box & HEAD & ~skin_c & (Vc < 150) & ~hair_col | (box & HEAD & (Vc < 90))
 brow &= face_vis | dil(face_vis, 2)
 lbl, n = ndi.label(brow); brow = lbl == (1 + np.argmax(ndi.sum(brow, lbl, range(1, n + 1))))
-features |= dil(brow, 1)
-save("brow_L", BGR, brow)
+features |= brow
+b_img, b_a = ink(dil(brow, 2) & (face_vis | dil(face_vis, 2)), SKIN_REF)
+save("brow_L", b_img, b_a > 0, alpha_src=b_a)
 bR = cv2.imread(os.path.join(OUT, "brow_L.png"), cv2.IMREAD_UNCHANGED)[:, ::-1]
 cv2.imwrite(os.path.join(OUT, "brow_R.png"), bR)
 bl = layers["brow_L"]
@@ -182,18 +201,27 @@ mx0, my0, mx1, my1 = MOUTH_BOX
 box = np.zeros_like(FIG); box[my0:my1, mx0:mx1] = True
 mouth = box & face_vis & (Vc < 200) & ~skin_c
 mouth = dil(mouth, 1) & ~skin_c | mouth
-features |= dil(mouth, 2)
-save("mouth_smile", BGR, mouth, note="her own closed smile")
+features |= mouth
+m_img, m_a = ink(dil(mouth, 2) & face_vis, SKIN_REF, dark=110)
+save("mouth_smile", m_img, m_a > 0, alpha_src=m_a, note="her own closed smile (soft ink)")
 
 # face base: features painted out, skin continued up under the bangs
 face_full = face_vis | (poly([(452, 112), (500, 88), (560, 86), (600, 112), (604, 175), (592, 225), (560, 252),
                               (515, 264), (470, 250), (446, 220), (440, 165)]) & HEAD)
-skin_known = face_vis & ~dil(features, 2) & skin_c
-base = BGR.copy()
+# what goes: the features, plus stray dark bits of lash flicks / eye corners around the eyes
+zone = dil(features, 2) | (dil(eye_feat, 5) & (Vc < 150) & face_vis)
+skin_known = face_vis & ~zone & skin_c
 skin_col = np.median(BGR[skin_known], axis=0)
+known = face_vis & ~dil(zone, 1) & (Vc > 150)                 # skin incl. blush and hair shadow, no line art
+base = BGR.copy()
 base[~face_vis] = skin_col
-base = fill_from(base, skin_known, (face_full & ~skin_known) | dil(features, 2), 4)
-base[face_vis & ~dil(features, 2) & ~skin_c] = BGR[face_vis & ~dil(features, 2) & ~skin_c]   # keep outlines/nose/blush
+base = fill_from(base, known, (face_full & ~known) & ~(face_vis & ~zone & ~skin_c), 5)
+base[face_vis & ~zone & ~skin_c] = BGR[face_vis & ~zone & ~skin_c]   # keep outlines/nose/blush/crease
+# closed lids: lift the eye-socket shadow the fill picked up toward clean skin
+_w = (known & ~dil(eye_feat, 4)).astype(np.float32)
+local = cv2.GaussianBlur(base.astype(np.float32) * _w[..., None], (0, 0), 7) / np.maximum(cv2.GaussianBlur(_w, (0, 0), 7), 1e-3)[..., None]
+lid = cv2.GaussianBlur(dil(eye_feat, 2).astype(np.float32), (0, 0), 2)[..., None] * 0.7
+base = np.clip(base * (1 - lid) + local * lid, 0, 255).astype(np.uint8)
 save("face_base", base, face_full, alpha_src=np.where(face_vis, F[..., 3], 255).astype(np.uint8),
      note="face with eyes/brows/mouth removed; skin continued under hair")
 
@@ -209,10 +237,10 @@ save("hair_front", hair_img, hf_mask, alpha_src=np.where(hair_front, F[..., 3], 
 sil = ndi.binary_fill_holes(dil(hair_front | face_full | under_hat, 2)) & ~ero(hat_m, 6)
 back = np.zeros_like(BGR); back[:] = hair_dark
 back = (back * (0.85 + 0.15 * np.clip((YY - 60) / 240.0, 0, 1))[..., None]).astype(np.uint8)
-save("hair_back", back, ero(sil, 7), alpha_src=np.full((Hh, Ww), 255, np.uint8), note="generated back-hair silhouette")
+save("hair_back", back, ero(sil, 10), alpha_src=np.full((Hh, Ww), 255, np.uint8), note="generated back-hair silhouette")
 
 # =========================================================== arms
-ARM = dict(P=(402, 352), E=(324, 528), A=(176, 660), B=(258, 690), sh0=(403, 296), sh1=(420, 442))
+ARM = dict(P=(399, 328), E=(324, 528), A=(176, 660), B=(258, 690), sh0=(403, 296), sh1=(420, 442))
 d = np.array([-0.515, 0.857])
 
 
@@ -265,7 +293,9 @@ for s, xs in (("R", XX < legsplit), ("L", XX >= legsplit)):
     shin = leg & (YY >= KNEE - 12) & ~boot
     LEG[s] = dict(thigh=thigh, shin=shin, boot=boot)
     a_src = np.where(LOWER, F[..., 3], 255).astype(np.uint8)
-    save(f"thigh_{s}", low_img, thigh, alpha_src=a_src)
+    # feather the thigh's lower edge over the shin so a bent knee shows no hard cut
+    feather = np.clip((KNEE + 10 - YY) / 18.0, 0, 1)
+    save(f"thigh_{s}", low_img, thigh, alpha_src=(a_src * feather).astype(np.uint8))
     save(f"shin_{s}", low_img, shin, alpha_src=a_src)
     save(f"boot_{s}", BGR, boot)
 pelvis = (LOWER | under_jacket) & (YY < CROTCH + 30)
@@ -273,6 +303,12 @@ save("pelvis", low_img, pelvis, alpha_src=np.where(LOWER, F[..., 3], 255).astype
 
 # =========================================================== torso (jacket, collar, neck, bell ribbon)
 TORSO = FIG & ~HEAD & ~ARMS_ALL & ~LOWER
+# jacket continues under hair tips that hang over the shoulders (row-wise span of the jacket)
+_under = np.zeros_like(FIG)
+for _y in range(284, 330):
+    _xs = np.where(TORSO[_y])[0]
+    if len(_xs): _under[_y, _xs.min():_xs.max() + 1] = True
+_under &= HEAD & ((XX < 481) | (XX > 549))
 torso_img = BGR.copy()
 # shoulder sockets: jacket continues under the top of each arm
 sockets = np.zeros_like(FIG)
@@ -282,6 +318,7 @@ for s, m in arms.items():
     dist = np.abs((x1_ - x0_) * (YY - y0_) - (y1_ - y0_) * (XX - x0_)) / np.hypot(x1_ - x0_, y1_ - y0_)
     sockets |= m["arm"] & (dist < 16) & (YY < 445)
 torso_img = fill_from(torso_img, TORSO & ~dil(~TORSO, 2) & (YY > 300), sockets, 6)
+torso_img = fill_from(torso_img, TORSO & ~_under, _under, 4)
 # neck continues up behind the chin
 neck_ext = poly([(493, 222), (537, 222), (540, 268), (490, 268)]) & ~TORSO
 neck_px = TORSO & poly([(484, 252), (546, 252), (546, 276), (484, 276)]) & (Hc < 25) & (Vc > 150) & (Sc > 40)
@@ -292,7 +329,7 @@ RIB = [(496, 284), (531, 284), (549, 322), (553, 370), (499, 370), (493, 322)]
 rib = TORSO & poly(RIB)
 save("ribbon", BGR, rib, note="bell + tie")
 torso_img = fill_from(torso_img, TORSO & ~rib, rib & (YY > 300), 5)
-save("torso", torso_img, TORSO | sockets | neck_ext,
+save("torso", torso_img, TORSO | sockets | neck_ext | _under,
      alpha_src=np.where(TORSO, F[..., 3], 255).astype(np.uint8), note="jacket, collar, neck; sockets filled")
 
 meta = dict(frame=[Ww, Hh], face_cx=FACE_CX, eyes=eye_info,

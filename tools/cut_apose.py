@@ -1,30 +1,51 @@
-"""Cut the A-pose reference off its background -> build/apose_full.png (RGBA, same frame)."""
-import os, sys
+"""Cut the A-pose reference off its background -> build/apose_full.png (RGBA, same frame).
+
+The source PNG carries its own soft cut-out alpha, which follows the hair's fine
+strands and the gaps between hair and neck far better than a re-segmentation.
+It is used as is, except:
+  * the white gloves: the matting treated white glove as white glow and left holes,
+    so inside the glove boxes the alpha is closed and hole-filled;
+  * edge colour: semi-transparent edge pixels still hold the background glow mixed
+    in. They are un-mixed against the local background colour, so the figure keeps
+    clean edges on any stage colour.
+"""
+import os
 import numpy as np, cv2
 from scipy import ndimage as ndi
-sys.path.insert(0, os.path.dirname(__file__))
-from segment import segment
-from extract_raw import background_estimate, peel
+
 ROOT = os.path.join(os.path.dirname(__file__), "..")
-img, fg, _ = segment(os.path.join(ROOT, "source/demi_apose.png"))
-lbl, n = ndi.label(fg)
-big = 1 + np.argmax(ndi.sum(fg, lbl, range(1, n + 1)))
-m = lbl == big
-# union with the source's own cut-out alpha, then close the gaps inside the gloves
-src_a = cv2.imread(os.path.join(ROOT, "source/demi_apose.png"), cv2.IMREAD_UNCHANGED)[..., 3] > 128
-m = m | src_a
+S = cv2.imread(os.path.join(ROOT, "source/demi_apose.png"), cv2.IMREAD_UNCHANGED)
+img = S[..., :3].astype(np.float32)
+a = S[..., 3].astype(np.float32) / 255
+
+# gloves
 for x0, y0, x1, y1 in ((130, 590, 330, 800), (700, 590, 900, 800)):
-    sub = src_a[y0:y1, x0:x1]
+    sub = a[y0:y1, x0:x1] > 0.5
     sub = cv2.morphologyEx(sub.astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13))) > 0
-    m[y0:y1, x0:x1] = ndi.binary_fill_holes(sub)
-m = ndi.binary_fill_holes(m)
-gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32)
-hands = np.zeros_like(m); hands[590:800, 130:330] = True; hands[590:800, 700:900] = True
-pm = peel(m, gray, dark_thr=95, iters=4)
-m = np.where(hands, m, pm)
-bg = cv2.cvtColor(background_estimate(img, m), cv2.COLOR_BGR2GRAY).astype(np.float32)
-alpha = m.astype(np.float32)
-ring = (cv2.dilate(m.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0) & ~m
-alpha[ring] = (np.clip((bg - gray) / np.maximum(bg - 40, 1), 0, 1) * 0.85)[ring]
-cv2.imwrite(os.path.join(ROOT, "build/apose_full.png"), np.dstack([img, (alpha * 255).astype(np.uint8)]))
-print("ok", m.sum())
+    sub = ndi.binary_fill_holes(sub)
+    a[y0:y1, x0:x1] = np.where(sub, 1.0, a[y0:y1, x0:x1])
+
+# drop specks that aren't attached to the figure
+lbl, n = ndi.label(a > 0.05)
+big = 1 + np.argmax(ndi.sum(a > 0.05, lbl, range(1, n + 1)))
+a[lbl != big] = 0
+
+# local background colour from fully transparent neighbours (growing window)
+bgm = (a < 0.02).astype(np.float32)
+bg = np.zeros_like(img); have = np.zeros(a.shape, bool)
+for k in (7, 15, 31, 63):
+    cnt = cv2.boxFilter(bgm, -1, (k, k), normalize=False)
+    sm = cv2.boxFilter(img * bgm[..., None], -1, (k, k), normalize=False)
+    ok = (cnt > 3) & ~have
+    bg[ok] = sm[ok] / cnt[ok][:, None]
+    have |= ok
+# un-mix: C = a*F + (1-a)*B  ->  F = (C - (1-a)*B) / a
+edge = (a > 0.02) & (a < 0.98) & have
+af = np.maximum(a, 0.25)[..., None]
+fg = np.clip((img - (1 - a)[..., None] * bg) / af, 0, 255)
+out = img.copy()
+out[edge] = fg[edge]
+# fully transparent pixels keep the original colour (later tools read the glow there)
+alpha = (np.clip(a, 0, 1) * 255).astype(np.uint8)
+cv2.imwrite(os.path.join(ROOT, "build/apose_full.png"), np.dstack([out.astype(np.uint8), alpha]))
+print("ok", int((a > 0.5).sum()))

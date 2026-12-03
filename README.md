@@ -33,7 +33,8 @@ Open `index.html` through any static web server. ES modules don't load from
 | `js/rig-runtime.js` | Generic skeletal sprite renderer (Canvas 2D, no dependencies) |
 | `js/demi-rig.js` | Demi's hierarchy, parameters, drivers, eyes, mouth, hand library |
 | `js/demi-behavior.js` | Idle life, behavioral states, gestures, lip sync |
-| `tools/shoot.cjs`, `tools/test_speech.cjs` | Headless Playwright screenshot / smoke test |
+| `tools/shoot.cjs`, `tools/film.cjs`, `tools/strip.py` | Headless screenshots and filmstrips of the playground |
+| `tools/test_speech.cjs` | Lip-sync and state smoke test |
 
 Rebuild the layers with `python3 tools/cut_apose.py && python3 tools/build_ref_layers.py`, and the sheet pieces with `python3 tools/extract_raw.py && python3 tools/build_assets.py`. This needs `opencv-python-headless`, `scipy` and `numpy`.
 
@@ -41,7 +42,9 @@ Rebuild the layers with `python3 tools/cut_apose.py && python3 tools/build_ref_l
 
 Every layer keeps the coordinates it had in the 1024 × 1536 drawing, so the rig's pivots are the joints' real positions.
 
-- **Edges**: the cut-out kept a few pixels of background glow outside the line art. Those are peeled off by comparing each edge pixel with the background colour next to it; the dark outline stops the peel.
+- **Edges**: `cut_apose.py` uses the source image's own soft alpha, which keeps the hair's fine strands and the gaps beside the neck. Semi-transparent edge pixels are un-mixed against the local background colour, so no glow fringe shows on a dark stage. Only the white gloves, which the source matting confused with white glow, are hole-filled.
+- **Line art** (lashes, brow, closed smile): cut as soft ink, with alpha from how much darker than the skin each pixel is, so no skin-coloured fringe comes along.
+- **Hair over the eyes** stays in the hair layer, so a strand crossing an eye is still there when she blinks.
 - **Head**: `face_base` has the eyes, brows and mouth removed and the skin continued under the bangs. `hair_front` holds the bangs, side hair, bun and ribbon tail, extended under the hat. `hair_back` is a generated silhouette that fills gaps when the hair sways.
 - **Eyes**: each eye is split into `eye_white` (sclera and clip mask), `iris` (her own pupil and highlights), `upper_lash` and a generated `eye_closed`.
 - **Arms**: cut at the shoulder seam into `upper_arm`, `forearm` (sleeve and cuff) and `hand` (her glove, extended up under the cuff). The jacket's shoulder sockets are filled so the shoulder never shows a hole when the arm moves.

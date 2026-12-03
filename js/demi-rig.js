@@ -51,7 +51,9 @@ export async function loadLayout(base = './assets') {
 // wrist pixel (hidden under the cuff), `dir` = wrist→fingers angle in the sprite (deg, y down).
 const H = (sprite, anchor, dir, scale = 1.05) => ({ sprite, anchor, dir, scale });
 const HAND_ART = {
-  hand_relaxed_R: H('hand_relaxed_R', [80, 12], 115), hand_relaxed_L: H('hand_relaxed_L', [30, 12], 68),
+  hand_relaxed_R: H('hand_relaxed_R', [80, 12], 115),
+  // the sheet's 'left' relaxed hand faces the same way as the right one, so mirror the right
+  hand_relaxed_L: Object.assign(H('hand_relaxed_R', [80, 12], 115), { flip: true }),
   hand_back_R: H('hand_back_R', [32, 10], 90), hand_back_L: H('hand_back_L', [31, 10], 90),
   hand_fist_R: H('hand_fist_R', [35, 10], 90), hand_fist_L: H('hand_fist_L', [36, 10], 90),
   hand_present_R: H('hand_present_R', [62, 44], 195), hand_present_L: H('hand_present_L', [10, 44], -15),
@@ -259,18 +261,22 @@ function drawBlush(ctx, node) {
 }
 
 // Paired-hand sprite (clasped hands) replaces both hands, fitted to the two wrists.
-const PAIRS = { clasped: { sprite: 'hands_clasped', a: [16, 102], b: [126, 96] } };
+// drawn with the forearms rising from below; flipped so they hang clasped from arms coming down
+const PAIRS = { clasped: { sprite: 'hands_clasped', a: [16, 102], b: [126, 96], flipY: true } };
 function drawPairedHands(ctx, node, rig) {
   const pr = PAIRS[node.meta.pair || 'clasped'], im = rig.images[pr.sprite];
   if (!im) return;
   const [x1, y1] = rig.nodes.wrist_R.world.apply(0, 0), [x2, y2] = rig.nodes.wrist_L.world.apply(0, 0);
-  const dx = pr.b[0] - pr.a[0], dy = pr.b[1] - pr.a[1];
+  const fy = (p) => pr.flipY ? [p[0], im.height - p[1]] : p;
+  const A = fy(pr.a), B = fy(pr.b);
+  const dx = B[0] - A[0], dy = B[1] - A[1];
   const sa = Math.atan2(dy, dx), wa = Math.atan2(y2 - y1, x2 - x1);
   const ref = Math.hypot(rig.nodes.torso.world.a, rig.nodes.torso.world.b) * HAND_K;
   const k = Math.max(0.85 * ref, Math.min(1.2 * ref, Math.hypot(x2 - x1, y2 - y1) / Math.hypot(dx, dy)));
   const r = wa - sa, c = Math.cos(r) * k, s = Math.sin(r) * k;
-  const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, ax = (pr.a[0] + pr.b[0]) / 2, ay = (pr.a[1] + pr.b[1]) / 2;
+  const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, ax = (A[0] + B[0]) / 2, ay = (A[1] + B[1]) / 2;
   ctx.setTransform(c, s, -s, c, mx - (c * ax - s * ay), my - (s * ax + c * ay));
+  if (pr.flipY) { ctx.translate(0, im.height); ctx.scale(1, -1); }
   ctx.drawImage(im, 0, 0);
 }
 
@@ -320,22 +326,22 @@ export function buildNodes(layout) {
   add({ id: 'hands_pair', parent: 'torso', draw: drawPairedHands, z: 10.5, visible: false });
   // ---- head (pivot at the neck)
   add({ id: 'head', parent: 'torso', pos: [515, 256] });
-  add({ id: 'hair_back', parent: 'head', draw: drawSway, z: 1, meta: { layer: 'hair_back', root: 110, depth: -0.4, sway: 0.7, state: {} } });
-  add({ id: 'face_base', parent: 'head', layer: 'face_base', pos: [515, 256], z: 12, meta: { depth: 0.2 } });
+  add({ id: 'hair_back', parent: 'head', draw: drawSway, z: 1, meta: { layer: 'hair_back', root: 110, depth: 0.1, sway: 0.7, state: {} } });
+  add({ id: 'face_base', parent: 'head', layer: 'face_base', pos: [515, 256], z: 12, meta: { depth: 0.3 } });
   add({ id: 'face', parent: 'head', pos: [515, 256] });
   const F = (d) => add(Object.assign({ parent: 'face' }, d));
-  F({ id: 'blush_R', pos: [480, 210], draw: drawBlush, z: 13, meta: { depth: 0.8, state: {} } });
-  F({ id: 'blush_L', pos: [566, 210], draw: drawBlush, z: 13, meta: { depth: 0.8, state: {} } });
+  F({ id: 'blush_R', pos: [480, 210], draw: drawBlush, z: 13, meta: { depth: 0.4, state: {} } });
+  F({ id: 'blush_L', pos: [566, 210], draw: drawBlush, z: 13, meta: { depth: 0.4, state: {} } });
   const E = M.eyes;
-  F({ id: 'eye_R', pos: E.R.iris_c, draw: drawEye, z: 14, meta: { side: 'R', depth: 1, state: {} } });
-  F({ id: 'eye_L', pos: E.L.iris_c, draw: drawEye, z: 14, meta: { side: 'L', depth: 1, state: {} } });
+  F({ id: 'eye_R', pos: E.R.iris_c, draw: drawEye, z: 14, meta: { side: 'R', depth: 0.42, state: {} } });
+  F({ id: 'eye_L', pos: E.L.iris_c, draw: drawEye, z: 14, meta: { side: 'L', depth: 0.42, state: {} } });
   const bR = layout.layers.brow_R, bL = layout.layers.brow_L;
-  F({ id: 'brow_R', layer: 'brow_R', pos: [bR.x + bR.w / 2, bR.y + bR.h / 2], z: 14.2, meta: { depth: 1 } });
-  F({ id: 'brow_L', layer: 'brow_L', pos: [bL.x + bL.w / 2, bL.y + bL.h / 2], z: 14.2, meta: { depth: 1 } });
+  F({ id: 'brow_R', layer: 'brow_R', pos: [bR.x + bR.w / 2, bR.y + bR.h / 2], z: 14.2, meta: { depth: 0.42 } });
+  F({ id: 'brow_L', layer: 'brow_L', pos: [bL.x + bL.w / 2, bL.y + bL.h / 2], z: 14.2, meta: { depth: 0.42 } });
   const ms = layout.layers.mouth_smile;
-  F({ id: 'mouth', pos: [ms.x + ms.w / 2, ms.y + ms.h / 2], draw: drawMouth, z: 15, meta: { depth: 1.1, state: {} } });
-  add({ id: 'hair_front', parent: 'head', draw: drawSway, z: 16, meta: { layer: 'hair_front', root: 120, depth: 0.45, sway: 1, state: {} } });
-  add({ id: 'hat', parent: 'head', layer: 'hat', pos: [498, 70], z: 17, meta: { depth: 0.3 } });
+  F({ id: 'mouth', pos: [ms.x + ms.w / 2, ms.y + ms.h / 2], draw: drawMouth, z: 15, meta: { depth: 0.45, state: {} } });
+  add({ id: 'hair_front', parent: 'head', draw: drawSway, z: 16, meta: { layer: 'hair_front', root: 120, depth: 0.3, sway: 1, state: {} } });
+  add({ id: 'hat', parent: 'head', layer: 'hat', pos: [498, 70], z: 17, meta: { depth: 0.24 } });
   return n;
 }
 
@@ -381,8 +387,8 @@ export class DemiDriver {
       node.at = [node.base.at[0] + P.Head_X * dep * 0.45, node.base.at[1] + P.Head_Y * dep * 0.3];
     }
     const turn = P.Head_X / 30;
-    N.eye_L.sx = N.brow_L.sx = 1 - Math.max(0, turn) * 0.22;
-    N.eye_R.sx = N.brow_R.sx = 1 - Math.max(0, -turn) * 0.22;
+    N.eye_L.sx = N.brow_L.sx = 1 - Math.max(0, turn) * 0.12;
+    N.eye_R.sx = N.brow_R.sx = 1 - Math.max(0, -turn) * 0.12;
     // eyes
     const ey = (side) => Object.assign(N['eye_' + side].meta.state, {
       open: P['Eye_Open_' + side], gx: P.Eye_X, gy: P.Eye_Y, pupil: P.Pupil_Size, smile: P.Eye_Smile,
@@ -422,12 +428,17 @@ export class DemiDriver {
       if (pose === 'hidden' || pose === 'clasped') hand.visible = false;
       else {
         const a = pose === 'resting' ? null : handArt(pose, side, rig.images);
-        if (a) { hand.sprite = a.sprite; hand.pivot = a.anchor; hand.rot = ARMDIR[side] - a.dir; hand.sx = hand.sy = a.scale * HAND_K; }
+        if (a) {
+          hand.sprite = a.sprite; hand.pivot = a.anchor; hand.sx = hand.sy = a.scale * HAND_K;
+          hand.rot = ARMDIR[side] - (a.flip ? 180 - a.dir : a.dir);
+          if (a.flip) hand.sx = -hand.sx;
+        }
       }
       const front = P['Arm_Front_' + side];
       const zb = front === 'face' ? 18 : front === 'back' ? 3 : 10;
       for (const id of [`upper_arm_${side}`, `forearm_${side}`, `hand_${side}`]) N[id].z = zb + (N[id].base.z - 10);
       if (front === 'face') N[`upper_arm_${side}`].z = 10.2;   // shoulder still sits under the face
+      if (P['Elbow_Bend_' + side] > 150) N[`forearm_${side}`].z = N[`upper_arm_${side}`].z + 0.05;   // folded: forearm comes toward the viewer
     }
     N.hands_pair.visible = P.Hand_Pose_R === 'clasped' && P.Hand_Pose_L === 'clasped';
     // legs
