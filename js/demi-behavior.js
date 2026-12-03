@@ -7,7 +7,7 @@ import { approach } from './rig-runtime.js';
 
 const REST_ARMS = { Arm_Rotation_R: 0, Arm_Rotation_L: 0, Elbow_Bend_R: 8, Elbow_Bend_L: 8, Wrist_Rotation_R: 0, Wrist_Rotation_L: 0, Arm_Reach_R: 0, Arm_Reach_L: 0, Arm_Forward_R: 0, Arm_Forward_L: 0,
   Hand_Pose_R: 'resting', Hand_Pose_L: 'resting', Arm_Front_R: 'front', Arm_Front_L: 'front' };
-const CLASPED = { Arm_Rotation_R: -6, Arm_Rotation_L: -6, Elbow_Bend_R: 40, Elbow_Bend_L: 40, Hand_Pose_R: 'clasped', Hand_Pose_L: 'clasped' };
+const CLASPED = { Arm_Rotation_R: -6, Arm_Rotation_L: -6, Elbow_Bend_R: 150, Elbow_Bend_L: 150, Arm_Reach_R: 0.75, Arm_Reach_L: 0.75, Hand_Pose_R: 'clasped', Hand_Pose_L: 'clasped' };
 // Pose geometry (degrees from hanging straight down, outward positive):
 //   upper arm = 6 + Arm_Rotation,  forearm = 29 + Arm_Rotation - Elbow_Bend
 // e.g. Elbow_Bend -100 at Arm_Rotation 6 puts the forearm 45° above horizontal.

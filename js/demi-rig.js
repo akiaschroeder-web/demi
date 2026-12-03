@@ -297,9 +297,9 @@ function drawBlush(ctx, node) {
 }
 
 // Paired-hand sprite (clasped hands) replaces both hands, fitted to the two wrists.
-// drawn with the forearms rising from below; flipped so they hang clasped from arms coming down,
-// and mirrored. a/b sit ~10 px up the glove wrists from their ends, so the ends go into the cuffs
-const PAIRS = { clasped: { sprite: 'hands_clasped', a: [23, 93], b: [119, 87], flipY: true, flipX: true } };
+// drawn as in the sheet: thumbs up, the forearms rising toward it (folded, toward the viewer).
+// a/b sit ~10 px up the glove wrists from their ends, so the ends go into the cuffs
+const PAIRS = { clasped: { sprite: 'hands_clasped', a: [23, 93], b: [119, 87] } };
 function drawPairedHands(ctx, node, rig) {
   const pr = PAIRS[node.meta.pair || 'clasped'], im = rig.images[pr.sprite];
   if (!im) return;
