@@ -495,8 +495,8 @@ let MIRROR_HAIR = true;     // with MIRROR_LEFT: mirror the hair, bun and hat to
 export function setMirrorHair(v) { MIRROR_HAIR = v; }
 // the bun: the turn (deg) at which it has swung out to where the art draws it, and how far from the axis
 // it sits when mirrored to the picture's right (her right side is ~44 px slimmer, so it would float off)
-const BUN_FULL = 21.6, BUN_R_OFF = 100;
-const MIRROR_ZONE = 10;     // Head_X past which a turn flips the head to that side (inside: keep the last side)
+const BUN_FULL = 21.6, BUN_R_OFF = 118, BUN_L_OUT = 1.15;   // BUN_L_OUT: past the art's position, x the art's offset
+const MIRROR_ZONE = 16;     // Head_X past which a turn flips the head to that side (inside: keep the last side)
 // how much of the head turns as a solid. A point turns fully unless it is close to the outline, where
 // the turn fades out so the outline stays put. Fading it over the whole head (as before) made the side
 // turning toward the viewer stretch ~1.4x and the near eye grow ~28% (a real head: ~8%), so the face
@@ -737,7 +737,7 @@ export class DemiDriver {
       const ya = (P.Head_X * 0.72 + bodyX * 5) * Math.PI / 180;
       const sv = Math.min(1, Math.abs(Math.sin(ya)) / Math.sin(BUN_FULL * Math.PI / 180));
       const out = Math.sin(sv * Math.PI / 2);                            // eases out: quick to clear the head
-      const left = ya >= 0, tx = ax + (left ? bx - ax : BUN_R_OFF) * out, sh = HEAD_SHIFT * Math.sin(ya), bs = hs * 0.5;
+      const left = ya >= 0, tx = ax + (left ? (bx - ax) * BUN_L_OUT : BUN_R_OFF) * out, sh = HEAD_SHIFT * Math.sin(ya), bs = hs * 0.5;
       const mirB = !left;
       N.hair_bun.warp = (x, y) => {
         const xx = mirB ? 2 * bx - x : x;                                // mirrored about its own centre
