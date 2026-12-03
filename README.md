@@ -113,13 +113,13 @@ root ─ body ─┬─ pelvis ─┬─ thigh_R ─ shin_R ─ boot_R
   - When the forearm points toward the viewer (`Arm_Reach_*` > 0.2) the hand is drawn in front of the cuff, clipped at the cuff mouth, and the cuff's lining shows as an opening around the wrist.
   - When both hands are `clasped`, the paired sprite is fitted between the two wrists.
 - **Turns (warp deformers)**: head and body turns use the Live2D approach of warping each layer over a curved surface, not sliding flat cut-outs. `rig-runtime.js` `drawWarped` cuts a sprite into a grid of triangles and maps each with its own affine transform, so any node can take a `warp(x, y)` function.
-  - **Head (`Head_X/Y`)**: each head layer is warped over a sphere about the size of the whole head, centred behind the face.
-    - The face is only the front of that sphere, so its outline and chin sit well inside the radius and travel with the turn. The far cheek pushes out to the head's outline and the near side opens up to show the ear and side hair, as in a real 3/4 view.
-    - The bangs and back hair use a slightly larger sphere than the face, so the hair moves a little more and gives parallax. The back hair follows the same surface, so it never sticks out past the front hair.
-    - The hat follows the bangs at the brim, so it stays seated on the hairline.
-    - The jaw is nearer the neck's axis than the eyes, so the turn fades toward the chin: the chin swings, but less than the eyes.
+  - **Head (`Head_X/Y`)**: the head is turned as a solid. Every head layer has a depth map: how far each pixel sits in front of, or behind, the neck's vertical axis. Each point is turned about that axis by up to ±30° (Head_X ±30), and nodding works the same way about a horizontal axis.
+    - The face's depth is an arch across each row: zero on the cheek outline, deepest on the centre line, with the jaw coming forward toward the chin and a small bump for the nose. So the eyes, nose and mouth travel round the head toward the far side and compress there, the far eye narrows, and the near side of the face opens up.
+    - Points on the outline (depth 0) stay put, so the head's silhouette holds while the face wraps round inside it: the Live2D trick, done with real depth instead of one sphere.
+    - The back hair and the bun are behind the axis, so they move the opposite way to the face. The bangs sit just in front of the face and move a little further (parallax). The side locks fall to depth 0 at the hair's outline, so they hang in place.
+    - The hat is a band seated on the hairline: it takes the hair's depth at the brim, and the hair tucked under the brim takes the same depth.
     - Eyes and brows are drawn through the face warp itself, so the far eye narrows toward its outer corner and never pokes past the cheek. The mouth and blush take the warp's local stretch.
-    - **Neck**: the neck layer's top follows the chin (turn, tilt and nod) and the twist fades toward the collar, like a cylinder twisting between the skull and the shoulders. The head is never slid sideways, so it stays on the neck.
+    - **Neck**: when the chin swings toward the far side, it uncovers the side of the neck, which is drawn wider behind the jaw for this. The neck twists part of the way with the head, its top following the chin, and the strands of hair behind the neck are their own layer drawn under it. The head is never slid sideways off the neck.
     - `Head_Z` is a rotation with the warp nested inside it, like a rotation deformer holding an XY warp.
   - **Body (`Body_X`)**: the torso and pelvis are warped over vertical cylinders a little wider than the jacket. The front panel, buttons and lapels travel with the turn, and the far side's trim keeps its width instead of piling up against the outline. The shoulders, neck and hips follow the surface.
 - **Arms (skinned)**: each arm is one mesh bent at the elbow, not two rigid cut-outs.

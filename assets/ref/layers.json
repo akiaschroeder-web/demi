@@ -91,6 +91,13 @@
    "h": 180,
    "note": "face with eyes/brows/mouth removed; skin continued under hair"
   },
+  "hair_under": {
+   "x": 462,
+   "y": 235,
+   "w": 117,
+   "h": 49,
+   "note": "strands behind the neck"
+  },
   "hair_front": {
    "x": 365,
    "y": 57,
@@ -204,10 +211,10 @@
    "note": "bell + tie"
   },
   "neck": {
-   "x": 485,
+   "x": 467,
    "y": 197,
-   "w": 61,
-   "h": 97,
+   "w": 97,
+   "h": 98,
    "note": "neck (twists with the head)"
   },
   "torso": {

@@ -364,6 +364,7 @@ export function buildNodes(layout) {
   // ---- head (pivot at the neck)
   add({ id: 'head', parent: 'torso', pos: [515, 256] });
   add({ id: 'hair_back', parent: 'head', layer: 'hair_back', pos: [515, 256], z: 1, meta: { root: 110, sway: 0.7 } });
+  add({ id: 'hair_under', parent: 'head', layer: 'hair_under', pos: [515, 256], z: 7.85 });   // behind the neck
   add({ id: 'face_base', parent: 'head', layer: 'face_base', pos: [515, 256], z: 12 });
   add({ id: 'face', parent: 'head', pos: [515, 256] });
   const F = (d) => add(Object.assign({ parent: 'face' }, d));
@@ -415,6 +416,78 @@ function sphereWarp(C, Rx, Ry, yaw, pitch, minK = 0.35) {
     const ky = Math.sqrt(Math.max(minK * minK, 1 - (dx / Rx) ** 2));
     return [C[0] + surf(dx, Rx * kx, yaw), C[1] + surf(dy, Ry * ky, pitch)];
   };
+}
+// ------------------------------------------------------------ 3D head turn
+// The head is treated as a solid: every head layer gets a depth map (how far each pixel sits in
+// front of, or behind, the neck's vertical axis) and is turned about that axis. A point at
+// horizontal offset dx and depth z sits at angle th = atan2(dx, z) on a circle of radius
+// hypot(dx, z); a turn by `a` moves it to th + a*|cos th|. So:
+//   - the front of the face (large z) travels furthest and wraps round toward the far side, where
+//     it compresses (the far eye narrows, the nose and chin swing over);
+//   - points on the outline (z = 0) stay put, so the head's silhouette holds;
+//   - the back of the head (z < 0: back hair, the bun) moves the OTHER way, which is what makes a
+//     flat drawing read as a turning solid.
+// Nodding (pitch) is the same about a horizontal axis.
+const FACE_AXIS = (y) => 8 - 4 * Math.max(0, Math.min(1, (y + 42) / 48));   // face centre line (art leans a little)
+const FACE_W = [[-200, 56], [-170, 66], [-130, 76], [-100, 79], [-60, 79], [-40, 66], [-20, 47], [-2, 24], [9, 4], [20, 1]];
+function faceHalfW(y) {
+  if (y <= FACE_W[0][0]) return FACE_W[0][1];
+  for (let i = 1; i < FACE_W.length; i++) if (y <= FACE_W[i][0]) {
+    const [y0, w0] = FACE_W[i - 1], [y1, w1] = FACE_W[i], t = (y - y0) / (y1 - y0);
+    return w0 + (w1 - w0) * t;
+  }
+  return 1;
+}
+const sm01 = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+const NOSE = [8, -58], CHIN_Z = 42;
+// depth of the face surface: an arch across each row (0 on the cheek outline, ~1.1x the row's
+// half-width at the centre line), the jaw coming forward toward the chin, a small nose bump
+function faceZ(x, y) {
+  const w = faceHalfW(y), u = Math.min(1, Math.abs(x - FACE_AXIS(y)) / w);
+  const jaw = CHIN_Z * Math.pow(sm01((y + 42) / 51), 1.2);
+  const nose = 12 * Math.exp(-(((x - NOSE[0]) / 9) ** 2) - (((y - NOSE[1]) / 15) ** 2));
+  return 1.1 * w * Math.sqrt(1 - u * u) + jaw + nose;
+}
+// the skull: an ellipsoid round the face. Hair in front sits a little proud of it, back hair behind.
+const SK = { c: [8, -84], A: 108, B: 150, D: 96 };
+function skullZ(x, y) {
+  const dx = (x - SK.c[0]) / SK.A, dy = (y - SK.c[1]) / SK.B, e = dx * dx + dy * dy;
+  return e < 1 ? SK.D * Math.sqrt(1 - e) : 0;
+}
+// hair in front: just proud of the face over the face (bangs, locks over the cheeks), falling to 0 at
+// the hair's own outline beside it (side locks hang at the side of the head and hardly travel)
+function hairFrontZ(x, y) {
+  const w = faceHalfW(y), d = Math.abs(x - FACE_AXIS(y));
+  const zf = faceZ(Math.max(-w, Math.min(w, x - FACE_AXIS(y))) + FACE_AXIS(y), y) + 8;
+  if (d <= w) return zf;
+  const out = y - SK.c[1] > 0 ? 0 : -20 * sm01((SK.c[1] - y) / 70);   // the bun sits behind
+  return zf + (out - zf) * sm01((d - w) / 26);
+}
+// back hair: the back of the skull, moving the other way (kept shallow: it only shows at the edges)
+function hairBackZ(x, y) { return -0.5 * skullZ(x, y) - 6; }
+function turn3(x, y, z, a, b) {
+  const cx = 8, cy = -84, dx = x - cx;
+  let r = Math.hypot(dx, z), th = Math.atan2(dx, z);
+  th += a * Math.abs(Math.cos(th));
+  const X = r * Math.sin(th), Z = r * Math.cos(th), dy = y - cy;
+  r = Math.hypot(dy, Z); let ps = Math.atan2(dy, Z);
+  ps += b * Math.abs(Math.cos(ps));
+  return [cx + X, cy + r * Math.sin(ps)];
+}
+const BRIM_X = 98;
+function headModel(a, b) {
+  const FW = (x, y) => turn3(x, y, faceZ(x, y), a, b);
+  // the hat is a band seated on the hairline: its depth is the hair's at the brim, whatever the height,
+  // and the hair tucked under the brim takes the same depth so nothing opens up between them
+  const hatZ = (x) => hairFrontZ(Math.max(SK.c[0] - BRIM_X, Math.min(SK.c[0] + BRIM_X, x)), BRIM_Y);
+  const HW = (x, y) => {
+    const t = sm01((BRIM_Y + 16 - y) / 28);
+    return turn3(x, y, hairFrontZ(x, y) * (1 - t) + hatZ(x) * t, a, b);
+  };
+  const BW = (x, y) => turn3(x, y, hairBackZ(x, y), a, b);
+  const CW = (x, y) => turn3(x, y, hatZ(x), a, b);
+  const UW = (x, y) => turn3(x, y, -14, a, b);                       // strands behind the neck
+  return { FW, HW, BW, CW, UW };
 }
 // move a warp defined in a parent space into a child node's local space
 // limb warp in the limb node's space (origin at joint J0): squash along J0→J1 by k (past t0 of the
@@ -490,13 +563,9 @@ export class DemiDriver {
     // head: tilt (rotation) + turn (spherical warp on every head layer)
     N.head.rot = P.Head_Z * 0.7 - P.Body_X * 3;
     N.head.at = [N.head.at[0], N.head.at[1] + P.Head_Y * 0.12];
-    const yaw = (P.Head_X * 0.5 + P.Body_X * 5) * Math.PI / 180, pitch = P.Head_Y * 0.5 * Math.PI / 180;
-    // the face is the front of a deep head: its outline sits inside the head's radius, so it travels
-    // with the turn (far cheek pushes out to the head outline, near side opens up). The jaw is closer
-    // to the neck's axis than the eyes are, so the turn fades toward the chin (it swings, but less).
-    const FW0 = sphereWarp(HEAD_C, 140, 190, yaw, pitch), jy = pitch < 0 ? 1.7 : 0.5;
-    const FW = (x, y) => { const p = FW0(x, y), j = Math.max(0, Math.min(1, (y + 40) / 50)) * 0.45;
-      return [p[0] + (x - p[0]) * j, p[1] + (y - p[1]) * j * jy]; };
+    const yaw = (P.Head_X + P.Body_X * 6) * Math.PI / 180, pitch = P.Head_Y * 0.6 * Math.PI / 180;
+    const { FW, HW, BW, CW, UW } = headModel(yaw, pitch);
+    N.hair_under.warp = UW;
     // neck: its own layer, so it stays under the chin: the top follows the chin (turn, tilt, nod)
     // and the twist fades toward the collar, like a cylinder twisting between skull and shoulders
     {
@@ -504,7 +573,8 @@ export class DemiDriver {
       const CH = [4, 9], q = FW(...CH);                                    // chin, head-local
       const tx = H.at[0] + cs * q[0] - sn * q[1], ty = H.at[1] + sn * q[0] + cs * q[1];
       const C0 = [H.base.at[0] + CH[0], H.base.at[1] + CH[1]], o = TW(...C0);
-      const dX = tx - o[0], dY = ty - o[1], NX = H.base.at[0];            // torso-local
+      // the chin swings over the neck (which twists only part of the way), uncovering its near side
+      const dX = (tx - o[0]) * 0.55, dY = ty - o[1], NX = H.base.at[0];   // torso-local
       const sm = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
       N.torso.warp = TW;
       // the neck layer sits behind the collar: its top follows the chin, the bottom stays in the collar
@@ -513,23 +583,9 @@ export class DemiDriver {
         return [p[0] + dX * wx, p[1] + dY * wy];
       };
     }
-    const HW0 = sphereWarp(HEAD_C, 150, 200, yaw, pitch * 0.9);             // bangs sit in front of it
-    // the hat sits on the hairline: it moves with the bangs' surface at the brim, and the hair
-    // tucked under the brim moves with the hat, so nothing opens up between them
-    const brim = (x) => { const xc = Math.max(HEAD_C[0] - 100, Math.min(HEAD_C[0] + 100, x)), p = HW0(xc, BRIM_Y);
-      return [p[0] - xc, p[1] - BRIM_Y]; };
-    const HW = (x, y) => { const p = HW0(x, y), t = Math.max(0, Math.min(1, (BRIM_Y + 14 - y) / 28));
-      if (t <= 0) return p; const d = brim(x); return [p[0] + (x + d[0] - p[0]) * t, p[1] + (y + d[1] - p[1]) * t]; };
-    // back hair: the mass behind the head. It follows the bangs' surface so it never sticks out past
-    // the front hair, and fills in where the face swings away on the near side
-    const BW = HW;
-    // hat: seated on the hairline, so it follows the bangs' surface at the brim (a cylinder band)
-    const CW = (x, y) => {
-      const d = brim(x), up = Math.max(0, Math.min(1, (BRIM_Y - 20 - y) / 70));
-      return [x + d[0] - Math.sin(yaw) * 8 * up, y + d[1] + Math.sin(pitch) * 6 * up];
-    };
     this.headWarps = { FW, HW, BW, CW };
     N.face_base.warp = FW; N.hat.warp = CW;
+    N.face_base.grid = 18; N.hair_front.grid = 20; N.hair_back.grid = 16; N.hat.grid = 12;
     // small parts ride the face surface and take its local stretch
     for (const id of ['mouth', 'blush_R', 'blush_L']) {
       const n = N[id], st = stretch(FW, n.base.at);

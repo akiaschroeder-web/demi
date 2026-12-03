@@ -253,6 +253,11 @@ under_hat = hat_m & ~ero(hat_m | ~hat_zone, 0) | (hat_m & dil(hair_front, 14))
 hair_dark = np.array([42, 46, 70])                 # BGR dark brown
 hair_img[under_hat] = hair_dark
 hf_mask = hair_front | under_hat
+# the dark strands seen between the side locks and the neck hang BEHIND the neck: their own layer, drawn
+# under it, so a head turn that uncovers the side of the neck doesn't drag them across it
+hair_under = hair_front & below_jaw & (YY > 234) & (YY < 284) & (((XX >= 462) & (XX <= 492)) | ((XX >= 538) & (XX <= 578)))
+hf_mask = hf_mask & ~hair_under
+save("hair_under", hair_img, hair_under, alpha_src=F[..., 3], note="strands behind the neck")
 save("hair_front", hair_img, hf_mask, alpha_src=np.where(hair_front, F[..., 3], 255).astype(np.uint8),
      note="bangs, side hair, bun, ribbon tail; extended under the hat")
 sil = ndi.binary_fill_holes(dil(hair_front | face_full | under_hat, 2)) & ~ero(hat_m, 6)
@@ -359,7 +364,9 @@ torso_img = fill_from(torso_img, TORSO & ~_under, _under, 4)
 neck_px = TORSO & poly([(484, 252), (546, 252), (546, 276), (484, 276)]) & (Hc < 25) & (Vc > 150) & (Sc > 40)
 neck_col = np.median(BGR[neck_px], axis=0) if neck_px.sum() > 10 else skin_col * 0.8
 _cx = (NECK_X[0] + NECK_X[1]) / 2
-_hw = 22 + np.clip((YY - 200) / 70, 0, 1) * 6          # half width: 22 at the top, 28 at the collar
+# half width: 28 at the collar, widening up behind the jaw (hidden from the front) so the side of the
+# neck is there when a head turn swings the chin away
+_hw = 28 + 20 * (1 - np.clip((YY - 205) / 40, 0, 1))
 _edge = _hw - np.abs(XX - _cx)                          # px inside the side edge
 neck_m = (_edge > -1) & (YY > 196) & (YY < 300)
 _shade = 0.62 + 0.3 * np.clip((YY - 236) / 30, 0, 1)
@@ -380,13 +387,13 @@ _skin = (Hc < 25) & (Sc > 40) & (Vc > 90)
 _collar_top = np.full(Ww, 10 ** 6)
 NECK = np.zeros_like(FIG)
 NECK_BEHIND = np.zeros_like(FIG)
-for _x in range(int(_cx - 30), int(_cx + 31)):
+for _x in range(int(_cx - 50), int(_cx + 51)):
     # the collar starts at the first non-skin pixel (its dark outline counts, except for the chin's
     # cast shadow in the middle)
     ys = [y for y in range(240, 300) if TORSO[y, _x] and not _skin[y, _x]
           and not (BGR[y, _x].max() < 70 and abs(_x - _cx) < 13 and y < 274)]
     _collar_top[_x] = ys[0] if ys else 300
-_xr = np.arange(int(_cx - 30), int(_cx + 31))
+_xr = np.arange(int(_cx - 50), int(_cx + 51))
 _ct = _collar_top[_xr].copy()
 for _i, _x in enumerate(_xr):                           # median over neighbours: no 1-px spikes
     _collar_top[_x] = int(np.median(_ct[max(0, _i - 4):_i + 5]))
