@@ -160,6 +160,10 @@ for side, (x0, y0, x1, y1) in EYE_BOX.items():
     lash = np.isin(lbl, 1 + np.where(sizes >= 12)[0]) & dil(em, 5)
     lash_core = lash & (Vc < 95)
     lash_reg = dil(lash_core, 2) & ~em & (YY <= top[None, :] + 2)
+    if os.environ.get("DBG_EYE"):
+        dbg = BGR.copy(); dbg[lash_core] = (0, 0, 255); dbg[em & ~iris] = (255, 255, 0); dbg[strand] = (0, 255, 0)
+        cv2.imwrite(os.environ["DBG_EYE"] + f"_{side}.png", cv2.resize(dbg[y0 - 15:y1 + 10, x0 - 15:x1 + 15], None, fx=8, fy=8, interpolation=cv2.INTER_NEAREST))
+        cv2.imwrite(os.environ["DBG_EYE"] + f"_{side}_src.png", cv2.resize(BGR[y0 - 15:y1 + 10, x0 - 15:x1 + 15], None, fx=8, fy=8, interpolation=cv2.INTER_NEAREST))
     features |= em | lash_core
     eye_feat |= em | lash_core
     lash_img, lash_a = ink(lash_reg, SKIN_REF)
@@ -321,6 +325,12 @@ hair_front = HEAD & ~face_vis & ~hat_m & ~dil(features, 1)
 NECK_X = (487, 543)
 neck_zone = below_jaw & (XX >= NECK_X[0]) & (XX <= NECK_X[1]) & (YY < 300)
 hair_front &= ~neck_zone                       # the shadowed neck under the chin belongs to the body
+# the dark corners of the eyes where the side locks meet them (lash tails, the shadow of the hair) are
+# taken off the face with the eyes but are not eye either: left to nobody, they showed as a box of bare
+# skin beside each eye. They join the hair they touch.
+_corner = zone & ~features & (Vc < 150) & ~skin_c & ~hat_m
+_cl, _cn = ndi.label(_corner | hair_front)
+hair_front |= _corner & np.isin(_cl, np.unique(_cl[hair_front]))
 # 1-2px slivers of jaw outline / skin left along the face edge would show as a dotted line once the face turns
 _op = cv2.morphologyEx(hair_front.astype(np.uint8), cv2.MORPH_OPEN, np.ones((4, 4), np.uint8)) > 0
 hair_front &= ~(dil(face_vis, 3) & ~_op)
@@ -328,7 +338,7 @@ hair_front &= ~(dil(face_vis, 3) & ~_op)
 # face they go (the face layer is under them); outside it they take the hair's colour. The ears stay.
 _ears = (XX >= 430) & (XX <= 450) & (YY >= 186) & (YY <= 220)        # the left ear (the right one is under the hair)
 _skinish = (Vc > 185) & (Sc >= 15) & (Sc < 130) & ((Hc < 22) | (Hc > 168))
-_frag = hair_front & ~_ears & ((_skinish & dil(face_full, 10)) | (dil(eye_feat, 5) & ((Vc > 170) | (Vc < 45))))
+_frag = hair_front & ~_ears & ((_skinish & dil(face_full, 10)) | (dil(eye_feat, 5) & (Vc > 170)))
 _frag = dil(_frag, 1) & hair_front & ~_ears & ((Vc > 150) | (Vc < 50) | _frag)
 _frag_in = _frag & face_full
 hair_front &= ~_frag_in
@@ -368,7 +378,7 @@ hair_front = hair_front & ~(_near & (_soft <= 0.02)) | _grow
 _pale = _near & ~_ears & (cv2.cvtColor(hair_img, cv2.COLOR_BGR2HSV)[..., 2] > 165)
 hair_front &= ~_pale
 _thin = hair_front & ~(cv2.morphologyEx(hair_front.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) > 0)
-hair_front &= ~(_thin & dil(eye_feat, 9))                 # lash flicks by the eye corners: thin, not hair
+hair_front &= ~(_thin & dil(eye_feat, 9) & ~_corner)                 # lash flicks by the eye corners: thin, not hair
 _hl, _hn = ndi.label(hair_front)
 _hs = ndi.sum(np.ones_like(_hl), _hl, range(1, _hn + 1))
 hair_front &= np.isin(_hl, 1 + np.where(_hs >= 20)[0])

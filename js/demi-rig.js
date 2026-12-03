@@ -442,48 +442,41 @@ function faceHalfW(y) {
   return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
 }
 const sm01 = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
-const NOSE = [8, -58], CHIN_Z = 42, NOSE_Z = 20;
-// depth of the face surface. The face sits on the head's shell, a dome that only falls to 0 at the
-// hair's outline (HEAD_R from the centre line), with the face's own relief on top: a shallow arch across
-// each row that is 0 on the cheek outline, the jaw coming forward toward the chin, and the nose. So the
-// whole face travels a little on a turn (its outline too, under the side hair) and only the hair's
-// outline stays put. Pinning the cheek outline instead squeezed the far half to about half its width
-// and stretched the near half by half again, which read as a face sliding inside a fixed frame.
-const HEAD_R = 106, SHELL_Z = 45, RELIEF = 0.25, SHELL_P = 4, RELIEF_P = 3;
-function shellZ(x, y) {
+const NOSE = [8, -58], CHIN_Z = 20, NOSE_Z = 16;
+// depth of the head: ONE smooth surface for the face and the hair in front of it. A flat-fronted dome
+// across the head (0 at the hair's outline, HEAD_R from the centre line, the same on every row), the chin
+// coming forward toward the bottom, and the nose. Depth that changed from row to row (following the
+// measured outline of the face) bent straight lines into waves on a turn, and face and hair, with depths
+// of their own, slid against each other; one low-frequency field moves the head as a solid.
+const HEAD_R = 108, HEAD_Z = 66, HEAD_P = 2.6, CHIN_W = 72;
+function domeZ(x, y) {
   const u = Math.abs(x - FACE_AXIS(y)) / HEAD_R;
-  return u >= 1 ? 0 : SHELL_Z * (1 - Math.pow(u, SHELL_P));
+  return u >= 1 ? 0 : HEAD_Z * (1 - Math.pow(u, HEAD_P));
 }
 function faceZ(x, y) {
-  const w = faceHalfW(y), u = Math.min(1, Math.abs(x - FACE_AXIS(y)) / w);
-  const jaw = CHIN_Z * Math.pow(sm01((y + 42) / 51), 1.2);
+  const dx = x - FACE_AXIS(y);
+  const chin = CHIN_Z * Math.pow(sm01((y + 42) / 51), 1.2) * Math.max(0, 1 - (dx / CHIN_W) ** 2);
   const nose = NOSE_Z * Math.exp(-(((x - NOSE[0]) / 9) ** 2) - (((y - NOSE[1]) / 15) ** 2));
-  return shellZ(x, y) + RELIEF * 1.1 * w * (1 - Math.pow(u, RELIEF_P)) + jaw + nose;
+  return domeZ(x, y) + chin + nose;
 }
-// the skull: an ellipsoid round the face. Hair in front sits a little proud of it, back hair behind.
+// hair in front: the same surface, a few px proud of it; the bun, beside the head above its centre, behind
+function hairFrontZ(x, y) {
+  const dx = Math.abs(x - FACE_AXIS(y));
+  const bun = -20 * sm01((SK.c[1] - y) / 70) * sm01((dx - 84) / 26);
+  return faceZ(x, y) - NOSE_Z * Math.exp(-(((x - NOSE[0]) / 9) ** 2) - (((y - NOSE[1]) / 15) ** 2)) + 6 * domeZ(x, y) / HEAD_Z + bun;
+}
+// the skull, for the back hair: an ellipsoid round the face
 const SK = { c: [8, -84], A: 108, B: 150, D: 96 };
 function skullZ(x, y) {
   const dx = (x - SK.c[0]) / SK.A, dy = (y - SK.c[1]) / SK.B, e = dx * dx + dy * dy;
   return e < 1 ? SK.D * Math.sqrt(1 - e) : 0;
-}
-// hair in front: just proud of the face over the face (bangs, locks over the cheeks); beside the face it
-// follows the head's shell down to 0 at the hair's outline, which is what stays put
-function hairFrontZ(x, y) {
-  const w = faceHalfW(y), d = Math.abs(x - FACE_AXIS(y));
-  // locks lying over the side of the face take the depth of the skin a little further in (where the eye
-  // corner is), so they keep their place beside the eye instead of opening a gap of bare cheek
-  const u = Math.min(1, d / w), sx = Math.sign(x - FACE_AXIS(y)) || 1;
-  const zf = faceZ(FACE_AXIS(y) + sx * Math.max(0, Math.min(w, d) - 14 * sm01(u / 0.6)), y) + 8 * (1 - u * u);
-  if (d <= w) return zf;
-  const out = shellZ(x, y) + (y - SK.c[1] > 0 ? 0 : -20 * sm01((SK.c[1] - y) / 70));   // the bun sits behind
-  return zf + (out - zf) * sm01((d - w) / 26);
 }
 // back hair: the back of the skull, moving the other way (kept shallow: it only shows at the edges)
 function hairBackZ(x, y) { return -0.5 * skullZ(x, y) - 6; }
 // Perspective: once turned, whatever has come toward the viewer is drawn a little larger and what has
 // gone away a little smaller ("narrower at the back, wider at the front", the Live2D rule for every
 // part of an X/Y turn). Scaled relative to the rest pose, so the front view is unchanged.
-const PERSP_D = 620;
+const PERSP_D = 1100;
 function turn3(x, y, z, a, b) {
   const cx = 8, cy = -84, dx = x - cx;
   let r = Math.hypot(dx, z), th = Math.atan2(dx, z);
