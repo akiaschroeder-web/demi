@@ -20,6 +20,10 @@ export class FaceFollow {
     if (this.stream) return;
     if (!window.isSecureContext) throw new Error('the camera needs the page on https or localhost');
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('this browser gives no camera access here');
+    // an embedding page (such as a preview frame) can forbid the camera; the browser then refuses
+    // without asking, which would otherwise read as "permission denied"
+    const pp = document.permissionsPolicy || document.featurePolicy;
+    if (pp?.allowsFeature && !pp.allowsFeature('camera')) throw new Error('this page is embedded somewhere that blocks the camera; open it on its own');
     this.onStatus('asking for the camera…');
     this.stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: 'user', width: { ideal: 320 }, height: { ideal: 240 } }, audio: false,
