@@ -361,7 +361,7 @@ export function buildNodes(layout) {
     add({ id: `hand_${side}`, parent: `wrist_${side}`, layer: `hand_${side}`, pos: wrist, z: 10.0, meta: {} });
     add({ id: `cuffhole_${side}`, parent: `forearm_${side}`, pos: wrist, draw: drawCuffHole, z: 10.11, meta: {} });
   }
-  add({ id: 'hands_pair', parent: 'torso', draw: drawPairedHands, z: 10.5, visible: false });
+  add({ id: 'hands_pair', parent: 'torso', draw: drawPairedHands, z: 10.05, visible: false });   // under the cuffs: the glove wrists go into the sleeves
   // ---- head (pivot at the neck)
   add({ id: 'head', parent: 'torso', pos: [515, 256] });
   add({ id: 'hair_back', parent: 'head', layer: 'hair_back', pos: [515, 256], z: 1, meta: { root: 110, sway: 0.7 } });
@@ -782,7 +782,7 @@ export class DemiDriver {
       const zb = front === 'face' ? 18 : front === 'back' ? 3 : 10;
       for (const id of [`upper_arm_${side}`, `forearm_${side}`, `hand_${side}`]) N[id].z = zb + (N[id].base.z - 10);
       if (front === 'face') N[`upper_arm_${side}`].z = 10.2;   // shoulder still sits under the face
-      if (P['Elbow_Bend_' + side] > 150 || reach > 0.3) fa.z = ua.z + 0.05;   // folded: forearm comes toward the viewer
+      if (P['Elbow_Bend_' + side] > 150 || reach > 0.3) fa.z = Math.max(fa.z, ua.z + 0.05);   // folded: forearm comes toward the viewer
       // the hand comes out in front of the cuff when the forearm points toward the viewer
       const handFront = reach > 0.2;
       hand.draw = null; hand.meta.front = false; hand.meta.bend = 0; hole.meta.open = 0;
