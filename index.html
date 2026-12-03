@@ -133,7 +133,8 @@ function frame(now) {
   const modelH = 1530, modelW = 780;                    // hat top → boot soles, glove to glove (frame px)
   const s = Math.min(cv.height * 0.97 / modelH, cv.width * 0.94 / modelW) * zoom;
   const focus = q.has('focus') ? +q.get('focus') : 0;   // frame-px y offset from centre to look at (-590 ≈ face)
-  const rootM = new Mat(s, 0, 0, s, cv.width / 2, cv.height / 2 - focus * s);
+  const focusX = +(q.get('fx') || 0);                    // frame-px x offset from centre (inspection)
+  const rootM = new Mat(s, 0, 0, s, cv.width / 2 - focusX * s, cv.height / 2 - focus * s);
   rig.render(ctx, rootM, { debug });
   document.getElementById('badge').textContent = beh.state;
   requestAnimationFrame(frame);

@@ -48,7 +48,9 @@ Every layer keeps the coordinates it had in the 1024 × 1536 drawing, so the rig
 - **Head**: `face_base` has the eyes, brows and mouth removed and the skin continued under the bangs. `hair_front` holds the bangs, side hair, bun and ribbon tail, extended under the hat. `hair_back` is a generated silhouette that fills gaps when the hair sways.
 - **Eyes**: each eye is split into `eye_white` (sclera and clip mask), `iris` (her own pupil and highlights), `upper_lash` and a generated `eye_closed`.
 - **Arms**: cut at the shoulder seam into `upper_arm`, `forearm` (sleeve and cuff) and `hand` (her glove, extended up under the cuff). The jacket's shoulder sockets are filled so the shoulder never shows a hole when the arm moves.
-- **Torso**: the bell and tie are lifted into `ribbon` so they can sway; the neck continues up behind the chin.
+- **Torso**: the bell and tie are lifted into `ribbon` so they can sway.
+- **Neck**: its own layer, drawn behind the collar. It holds everything above the collar line plus a strip continuing down behind the collar, and it continues up behind the chin.
+- **Arm joints**: the wrist point is the centre of the cuff's opening, measured from the sleeve's width at the cuff, not the middle of the slanted cut line (which sits toward one corner).
 - **Legs**: `pelvis`, `thigh`, `shin` and `boot` for each side; the trousers are continued under the jacket hem.
 
 ## Naming
@@ -105,13 +107,19 @@ root ─ body ─┬─ pelvis ─┬─ thigh_R ─ shin_R ─ boot_R
   - Below 12% openness the closed-eye art is used, flipped for happy `^ ^` eyes.
   - Each eye has its own openness, so winks and squints work.
 - **Mouth**: her own closed smile is used for smiling; the other shapes are the sheet's 19 premade mouths, scaled to her face. `Mouth_Mode` = `modular` switches to cavity, teeth and tongue clipped to a parametric lip shape.
-- **Hands**: `resting` is her own glove. Other poses are swapped sheet sprites anchored at the wrist inside the cuff, so the wrist never jumps. When both hands are `clasped`, the paired sprite is fitted between the two wrists.
+- **Hands**: `resting` is her own glove. The other poses come from a hand library cut from the reference sheet by `tools/build_hands.py`, written to `assets/hands/` with a mirrored copy of each.
+  - Each hand gets a short glove wrist that tapers into the cuff. `hands.json` stores the point where it meets the cuff (`mouth`), the wrist direction and a scale, so every hand is placed at the centre of the cuff opening and lined up with the sleeve.
+  - `Wrist_Rotation_*` bends the hand at its own wrist joint, a few px past the cuff, through a small skinned warp. The glove's wrist stays in line with the sleeve instead of the whole glove pivoting at the cuff and swinging out of it.
+  - When the forearm points toward the viewer (`Arm_Reach_*` > 0.2) the hand is drawn in front of the cuff, clipped at the cuff mouth, and the cuff's lining shows as an opening around the wrist.
+  - When both hands are `clasped`, the paired sprite is fitted between the two wrists.
 - **Turns (warp deformers)**: head and body turns use the Live2D approach of warping each layer over a curved surface, not sliding flat cut-outs. `rig-runtime.js` `drawWarped` cuts a sprite into a grid of triangles and maps each with its own affine transform, so any node can take a `warp(x, y)` function.
   - **Head (`Head_X/Y`)**: each head layer is warped over a sphere about the size of the whole head, centred behind the face.
     - The face is only the front of that sphere, so its outline and chin sit well inside the radius and travel with the turn. The far cheek pushes out to the head's outline and the near side opens up to show the ear and side hair, as in a real 3/4 view.
     - The bangs and back hair use a slightly larger sphere than the face, so the hair moves a little more and gives parallax. The back hair follows the same surface, so it never sticks out past the front hair.
     - The hat follows the bangs at the brim, so it stays seated on the hairline.
-    - Eyes, brows, mouth and blush ride the face surface and take its local stretch, so the far eye narrows.
+    - The jaw is nearer the neck's axis than the eyes, so the turn fades toward the chin: the chin swings, but less than the eyes.
+    - Eyes and brows are drawn through the face warp itself, so the far eye narrows toward its outer corner and never pokes past the cheek. The mouth and blush take the warp's local stretch.
+    - **Neck**: the neck layer's top follows the chin (turn, tilt and nod) and the twist fades toward the collar, like a cylinder twisting between the skull and the shoulders. The head is never slid sideways, so it stays on the neck.
     - `Head_Z` is a rotation with the warp nested inside it, like a rotation deformer holding an XY warp.
   - **Body (`Body_X`)**: the torso and pelvis are warped over vertical cylinders a little wider than the jacket. The front panel, buttons and lapels travel with the turn, and the far side's trim keeps its width instead of piling up against the outline. The shoulders, neck and hips follow the surface.
 - **Arms (skinned)**: each arm is one mesh bent at the elbow, not two rigid cut-outs.

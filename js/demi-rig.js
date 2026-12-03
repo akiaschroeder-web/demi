@@ -7,7 +7,7 @@
 // clasped hands) come from the asset sheets in assets/.
 // _R / _L are Demi's anatomical sides: _R is on the viewer's left.
 
-import { Spring } from './rig-runtime.js';
+import { Spring, drawWarped } from './rig-runtime.js';
 
 const HAND_K = 1.1;        // sheet hand art → reference scale
 const MOUTH_K = 0.36;      // sheet mouth art → reference scale
@@ -44,40 +44,82 @@ export function defaultParams() {
 }
 
 export async function loadLayout(base = './assets') {
-  return (await fetch(`${base}/ref/layers.json`)).json();
+  const layout = await (await fetch(`${base}/ref/layers.json`)).json();
+  layout.hands = await (await fetch(`${base}/hands/hands.json`)).json();
+  return layout;
 }
 
 // ------------------------------------------------------------ hand pose library (guide §14)
-// `resting` is her own glove from the reference. The rest are sheet sprites: `anchor` =
-// wrist pixel (hidden under the cuff), `dir` = wrist→fingers angle in the sprite (deg, y down).
-const H = (sprite, anchor, dir, scale = 1.05) => ({ sprite, anchor, dir, scale });
-const HAND_ART = {
-  hand_relaxed_R: H('hand_relaxed_R', [80, 12], 115),
-  // the sheet's 'left' relaxed hand faces the same way as the right one, so mirror the right
-  hand_relaxed_L: Object.assign(H('hand_relaxed_R', [80, 12], 115), { flip: true }),
-  hand_back_R: H('hand_back_R', [32, 10], 90), hand_back_L: H('hand_back_L', [31, 10], 90),
-  hand_fist_R: H('hand_fist_R', [35, 10], 90), hand_fist_L: H('hand_fist_L', [36, 10], 90),
-  hand_present_R: H('hand_present_R', [62, 44], 195, 1.25), hand_present_L: H('hand_present_L', [10, 44], -15, 1.25),
-  hand_wave_R: H('hand_wave_R', [32, 128], -90, 0.95), hand_wave_L: H('hand_wave_L', [30, 128], -90, 0.95),
-  hand_palm_R: H('hand_palm_R', [24, 134], -90, 0.95), hand_palm_L: H('hand_palm_L', [27, 128], -90, 0.95),
-  hand_grip_R: H('hand_grip_R', [14, 76], -50), hand_grip_L: H('hand_grip_L', [56, 76], -130),
-  hand_point: H('hand_point', [54, 10], 112), hand_loose: H('hand_loose', [45, 10], 95),
-  hand_ok: H('hand_ok', [52, 116], -90), hand_thumbsup: H('hand_thumbsup', [28, 94], -95, 1.25),
-  hand_peace: H('hand_peace', [38, 118], -90), hand_idea: H('hand_idea', [30, 108], -90),
-  hand_fist_raised: H('hand_fist_raised', [34, 102], -90), hand_resting_alt: H('hand_resting_alt', [32, 10], 90),
+// `resting` is her own glove from the reference. The others come from the body sheet, re-cut
+// by tools/build_hands.py: each has a glove wrist that runs on into the sleeve, and fitting
+// data (assets/hands/hands.json): `mouth` = the point on the wrist axis that sits at the cuff
+// mouth, `dir` = wrist→fingers angle in the sprite, `scale` = sheet px → reference px (makes
+// the wrist the width of her own). Each arm gets the drawing whose thumb and fingers suit it;
+// `_m` is the mirrored drawing.
+const HAND_SET = {
+  relaxed: { R: 'relaxed_r', L: 'relaxed_r_m' }, hang: { R: 'resting_r', L: 'resting_l' },
+  back: { R: 'back_r', L: 'back_l' }, fist: { R: 'fist_r', L: 'fist_l' },
+  present: { R: 'present_l', L: 'present_r' },           // palm up, fingers pointing outward
+  wave: { R: 'wave', L: 'wave_m' }, palm: { R: 'palm', L: 'palm_m' },
+  point: { R: 'point', L: 'point_m' }, loose: { R: 'loose', L: 'loose_m' },
+  ok: { R: 'ok', L: 'ok_m' }, thumbsup: { R: 'thumbsup', L: 'thumbsup_m' },
+  peace: { R: 'peace', L: 'peace_m' }, idea: { R: 'idea', L: 'idea_m' },
+  fist_raised: { R: 'fist_raised', L: 'fist_raised_m' }, resting_alt: { R: 'resting_alt', L: 'resting_alt_m' },
 };
-const SINGLE = ['hand_point', 'hand_loose', 'hand_ok', 'hand_thumbsup', 'hand_peace', 'hand_idea', 'hand_fist_raised', 'hand_resting_alt'];
-export const HAND_POSES = ['resting', 'relaxed', 'back', 'fist', 'present', 'wave', 'palm', 'grip',
-  'point', 'loose', 'ok', 'thumbsup', 'peace', 'idea', 'fist_raised', 'clasped', 'hidden'];
-
-function handArt(pose, side, images) {
-  const sided = HAND_ART[`hand_${pose}_${side}`];
-  if (sided) return sided;
-  const base = HAND_ART[`hand_${pose}`];
-  if (!base) return null;
-  if (side === 'R') return base;
-  const w = images[base.sprite + '_mirror']?.width ?? 60;
-  return { sprite: base.sprite + '_mirror', anchor: [w - base.anchor[0], base.anchor[1]], dir: 180 - base.dir, scale: base.scale };
+export const HAND_POSES = ['resting', ...Object.keys(HAND_SET), 'clasped', 'hidden'];
+function handArt(pose, side) {
+  const name = HAND_SET[pose]?.[side], f = name && LAYOUT.hands[name];
+  return f ? { sprite: 'hands/' + name, ...f } : null;
+}
+// A sheet hand, pivoting at the cuff mouth. When the forearm points toward the viewer the
+// hand is in front of the cuff; then only the part past the mouth is drawn (the rest of the
+// wrist is meant to be inside the sleeve).
+function drawHand(ctx, node, rig) {
+  const im = rig.images[node.meta.sprite], f = node.meta.fit;
+  if (!im) return;
+  ctx.save();
+  if (node.meta.front) {
+    const r = f.dir * Math.PI / 180, dx = Math.cos(r), dy = Math.sin(r), px = -dy, py = dx, B = 600, b = -2;
+    ctx.beginPath();
+    ctx.moveTo(dx * b + px * B, dy * b + py * B); ctx.lineTo(dx * b - px * B, dy * b - py * B);
+    ctx.lineTo(dx * B - px * B, dy * B - py * B); ctx.lineTo(dx * B + px * B, dy * B + py * B);
+    ctx.closePath(); ctx.clip();
+  }
+  const bend = node.meta.bend || 0;
+  if (Math.abs(bend) < 0.5) ctx.drawImage(im, -f.mouth[0], -f.mouth[1]);
+  else drawWarped(ctx, im, f.mouth, wristBend(f, bend), 14);
+  ctx.restore();
+}
+// Wrist joint inside the hand sprite: the glove's wrist (from the cuff to the joint) stays in line
+// with the sleeve, the hand turns about the joint, blended over a short band so the glove bends
+// round. Without this the whole glove pivots at the cuff and its wrist swings out of the sleeve.
+function wristBend(f, deg) {
+  const r = f.dir * Math.PI / 180, ux = Math.cos(r), uy = Math.sin(r);
+  const tj = 9 / f.scale, B = 7 / f.scale, a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  const jx = ux * tj, jy = uy * tj;
+  return (x, y) => {
+    const t = x * ux + y * uy;
+    let w = (t - (tj - B)) / (2 * B); w = Math.max(0, Math.min(1, w)); w = w * w * (3 - 2 * w);
+    if (w <= 0) return [x, y];
+    const ca = 1 + (c - 1) * w, sa = s * w, n = Math.hypot(ca, sa), qx = x - jx, qy = y - jy;
+    const cw = ca / n, sw = sa / n;
+    return [jx + cw * qx - sw * qy, jy + sw * qx + cw * qy];
+  };
+}
+// the opening of the cuff, seen when the forearm points toward the viewer
+function drawCuffHole(ctx, node) {
+  const k = node.meta.open || 0;
+  if (k <= 0.01) return;
+  const rx = 23, ry = Math.max(2, 23 * k);
+  ctx.save();
+  ctx.rotate((node.meta.axis || 0) * Math.PI / 180);
+  ctx.beginPath(); ctx.ellipse(0, 0, ry, rx, 0, 0, Math.PI * 2);
+  const g = ctx.createRadialGradient(0, 0, 2, 0, 0, rx);
+  // the inside of a white cuff: lining in soft shadow, darker toward the arm, a thin rim line
+  g.addColorStop(0, '#4a504c'); g.addColorStop(0.6, '#7d8480'); g.addColorStop(1, '#c9cdca');
+  ctx.fillStyle = g; ctx.fill();
+  ctx.lineWidth = 1.1; ctx.strokeStyle = 'rgba(60,52,52,0.8)'; ctx.stroke();
+  ctx.restore();
 }
 
 // ------------------------------------------------------------ helpers
@@ -116,7 +158,8 @@ function eyeData(side, images) {
   for (let x = 0; x < W; x++) if (top[x] !== null) { y0 = Math.min(y0, top[x]); y1 = Math.max(y1, bot[x]); x0 = Math.min(x0, x); x1 = Math.max(x1, x); }
   for (let x = 0; x < W; x++) { if (lashBot[x] === null) lashBot[x] = top[x] ?? y0; }
   const off = document.createElement('canvas'); off.width = W; off.height = Hh;
-  return (eyeCache[side] = { W, H: Hh, ox, oy, top, bot, lashBot, y0, y1, x0, x1, off, octx: off.getContext('2d') });
+  const full = document.createElement('canvas'); full.width = W; full.height = Hh; full.dynamic = true;
+  return (eyeCache[side] = { W, H: Hh, ox, oy, top, bot, lashBot, y0, y1, x0, x1, off, octx: off.getContext('2d'), full, fctx: full.getContext('2d') });
 }
 
 function drawEye(ctx, node, rig) {
@@ -127,6 +170,8 @@ function drawEye(ctx, node, rig) {
     ctx.save();
     ctx.translate(C.x + C.w / 2 - pos[0], C.y + C.h / 2 - pos[1] + 1);
     if (s.smile > 0.5) ctx.scale(0.95, -1.15);          // happy ^ ^ eyes
+    const st = node.meta.st || [1, 1];
+    ctx.scale(st[0], st[1]);
     ctx.drawImage(cl, -C.w / 2, -C.h / 2);
     ctx.restore();
     return;
@@ -159,12 +204,17 @@ function drawEye(ctx, node, rig) {
     o.lineTo(W, Hh); o.closePath(); o.fill();
   }
   o.globalCompositeOperation = 'source-over';
-  ctx.drawImage(e.off, ox - pos[0], oy - pos[1]);
-  ctx.save();
-  ctx.translate(ox - pos[0], oy - pos[1] + d);
-  ctx.translate(W / 2, e.y0); ctx.scale(1, 1 - 0.3 * (1 - open)); ctx.translate(-W / 2, -e.y0);
-  drawLayer(ctx, im['ref/upper_lash_' + side], 'upper_lash_' + side, [ox, oy]);
-  ctx.restore();
+  // lash over the eye, then the whole eye goes onto the face (through the face warp when turned)
+  const f = e.fctx;
+  f.clearRect(0, 0, W, Hh);
+  f.drawImage(e.off, 0, 0);
+  f.save();
+  f.translate(0, d);
+  f.translate(W / 2, e.y0); f.scale(1, 1 - 0.3 * (1 - open)); f.translate(-W / 2, -e.y0);
+  drawLayer(f, im['ref/upper_lash_' + side], 'upper_lash_' + side, [ox, oy]);
+  f.restore();
+  if (node.meta.warp) drawWarped(ctx, e.full, [pos[0] - ox, pos[1] - oy], node.meta.warp, 8);
+  else ctx.drawImage(e.full, ox - pos[0], oy - pos[1]);
 }
 
 // ------------------------------------------------------------ mouth (guide §8-9)
@@ -298,15 +348,17 @@ export function buildNodes(layout) {
   // ---- torso
   add({ id: 'torso', parent: 'body', layer: 'torso', pos: [512, 600], z: 8 });
   add({ id: 'ribbon', parent: 'torso', layer: 'ribbon', pos: [514, 290], z: 11 });
+  add({ id: 'neck', parent: 'torso', layer: 'neck', pos: [512, 600], z: 7.9 });   // behind the collar
   // ---- arms (shoulder → elbow → wrist, all at the drawing's joints)
   for (const side of ['R', 'L']) {
     const A = M.arms[side], dr = A.dir * Math.PI / 180;
-    const wrist = [A.W[0] - Math.cos(dr) * 10, A.W[1] - Math.sin(dr) * 10];   // inside the cuff
+    const wrist = [A.W[0] - Math.cos(dr) * 3, A.W[1] - Math.sin(dr) * 3];     // the cuff mouth
     add({ id: `shoulder_${side}`, parent: 'torso', pos: A.P });
     add({ id: `upper_arm_${side}`, parent: `shoulder_${side}`, layer: `upper_arm_${side}`, pos: A.P, z: 10.2 });
     add({ id: `forearm_${side}`, parent: `shoulder_${side}`, layer: `forearm_${side}`, pos: A.E, z: 10.1 });
     add({ id: `wrist_${side}`, parent: `forearm_${side}`, pos: wrist });
-    add({ id: `hand_${side}`, parent: `wrist_${side}`, layer: `hand_${side}`, pos: wrist, z: 10.0 });
+    add({ id: `hand_${side}`, parent: `wrist_${side}`, layer: `hand_${side}`, pos: wrist, z: 10.0, meta: {} });
+    add({ id: `cuffhole_${side}`, parent: `forearm_${side}`, pos: wrist, draw: drawCuffHole, z: 10.11, meta: {} });
   }
   add({ id: 'hands_pair', parent: 'torso', draw: drawPairedHands, z: 10.5, visible: false });
   // ---- head (pivot at the neck)
@@ -333,7 +385,7 @@ export function buildNodes(layout) {
 // sprites the rig can show (preloaded); 'ref/…' names come from assets/ref
 export function spriteList(layout) {
   const s = new Set(Object.keys(layout.layers).map(k => 'ref/' + k));
-  for (const v of Object.values(HAND_ART)) { s.add(v.sprite); if (SINGLE.includes(v.sprite)) s.add(v.sprite + '_mirror'); }
+  for (const k of Object.keys(layout.hands || {})) s.add('hands/' + k);
   ['mouth_neutral', 'mouth_small_open', 'mouth_wide_small', 'mouth_wide_medium',
     'mouth_wide_large', 'mouth_round_small', 'mouth_round_medium', 'mouth_round_large', 'mouth_pursed', 'mouth_smile_open',
     'mouth_grin', 'mouth_laugh', 'mouth_surprise', 'mouth_frown', 'mouth_cavity', 'teeth_upper', 'teeth_lower', 'tongue',
@@ -431,17 +483,36 @@ export class DemiDriver {
     // side's trim keeps some width instead of piling up against a fixed outline
     const TW = sphereWarp([0, -170], 165, 900, by, 0, 0.8);        // torso-local cylinder (axis at x = 512)
     const PW = sphereWarp([0, 40], 150, 900, by * 0.5, 0, 0.8);    // pelvis-local
-    N.torso.warp = TW; N.pelvis.warp = PW;
+    N.pelvis.warp = PW;
     for (const id of ['head', 'ribbon', 'shoulder_R', 'shoulder_L']) N[id].at = TW(...N[id].at);
     N.ribbon.sx = stretch(TW, N.ribbon.base.at)[0];
     for (const id of ['thigh_R', 'thigh_L']) N[id].at = PW(...N[id].at);
     // head: tilt (rotation) + turn (spherical warp on every head layer)
     N.head.rot = P.Head_Z * 0.7 - P.Body_X * 3;
-    N.head.at = [N.head.at[0] + P.Head_X * 0.12, N.head.at[1] + P.Head_Y * 0.25];
+    N.head.at = [N.head.at[0], N.head.at[1] + P.Head_Y * 0.12];
     const yaw = (P.Head_X * 0.5 + P.Body_X * 5) * Math.PI / 180, pitch = P.Head_Y * 0.5 * Math.PI / 180;
-    // the face is the front of a deep head: its outline and chin sit well inside the head's radius,
-    // so they travel with the turn (far cheek pushes out to the head outline, near side opens up)
-    const FW = sphereWarp(HEAD_C, 140, 190, yaw, pitch);                    // face surface
+    // the face is the front of a deep head: its outline sits inside the head's radius, so it travels
+    // with the turn (far cheek pushes out to the head outline, near side opens up). The jaw is closer
+    // to the neck's axis than the eyes are, so the turn fades toward the chin (it swings, but less).
+    const FW0 = sphereWarp(HEAD_C, 140, 190, yaw, pitch), jy = pitch < 0 ? 1.7 : 0.5;
+    const FW = (x, y) => { const p = FW0(x, y), j = Math.max(0, Math.min(1, (y + 40) / 50)) * 0.45;
+      return [p[0] + (x - p[0]) * j, p[1] + (y - p[1]) * j * jy]; };
+    // neck: its own layer, so it stays under the chin: the top follows the chin (turn, tilt, nod)
+    // and the twist fades toward the collar, like a cylinder twisting between skull and shoulders
+    {
+      const H = N.head, hr = H.rot * Math.PI / 180, cs = Math.cos(hr), sn = Math.sin(hr);
+      const CH = [4, 9], q = FW(...CH);                                    // chin, head-local
+      const tx = H.at[0] + cs * q[0] - sn * q[1], ty = H.at[1] + sn * q[0] + cs * q[1];
+      const C0 = [H.base.at[0] + CH[0], H.base.at[1] + CH[1]], o = TW(...C0);
+      const dX = tx - o[0], dY = ty - o[1], NX = H.base.at[0];            // torso-local
+      const sm = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+      N.torso.warp = TW;
+      // the neck layer sits behind the collar: its top follows the chin, the bottom stays in the collar
+      N.neck.warp = (x, y) => {
+        const p = TW(x, y), wx = 0.35 + 0.65 * sm((C0[1] + 30 - y) / 36), wy = sm((C0[1] + 38 - y) / 40);
+        return [p[0] + dX * wx, p[1] + dY * wy];
+      };
+    }
     const HW0 = sphereWarp(HEAD_C, 150, 200, yaw, pitch * 0.9);             // bangs sit in front of it
     // the hat sits on the hairline: it moves with the bangs' surface at the brim, and the hair
     // tucked under the brim moves with the hat, so nothing opens up between them
@@ -460,9 +531,17 @@ export class DemiDriver {
     this.headWarps = { FW, HW, BW, CW };
     N.face_base.warp = FW; N.hat.warp = CW;
     // small parts ride the face surface and take its local stretch
-    for (const id of ['eye_R', 'eye_L', 'brow_R', 'brow_L', 'mouth', 'blush_R', 'blush_L']) {
+    for (const id of ['mouth', 'blush_R', 'blush_L']) {
       const n = N[id], st = stretch(FW, n.base.at);
       n.at = FW(...n.base.at); n.sx = st[0]; n.sy = st[1];
+    }
+    // eyes and brows are wide enough that one stretch value is not enough on the far side (the outer
+    // corner would poke past the cheek): they are drawn through the face warp itself
+    for (const id of ['eye_R', 'eye_L', 'brow_R', 'brow_L']) {
+      const n = N[id], b = n.base.at, c = FW(...b);
+      n.at = c; n.meta.st = stretch(FW, b);
+      n.warp = n.meta.warp = (x, y) => { const p = FW(b[0] + x, b[1] + y); return [p[0] - c[0], p[1] - c[1]]; };
+      n.grid = 8;
     }
     // eyes
     const ey = (side) => Object.assign(N['eye_' + side].meta.state, {
@@ -512,24 +591,31 @@ export class DemiDriver {
       fa.warp = (x, y) => { const q = SK(x + E0[0], y + E0[1]); return [q[0] - E0[0], q[1] - E0[1]]; };
       const wq = SK(wr.base.at[0] + E0[0], wr.base.at[1] + E0[1]);
       wr.at = [wq[0] - E0[0], wq[1] - E0[1]];
-      wr.rot = fr + m * P['Wrist_Rotation_' + side];
+      wr.rot = fr;
+      const bend = m * P['Wrist_Rotation_' + side];
       const pose = P['Hand_Pose_' + side];
-      const hand = N[`hand_${side}`];
-      if (pose === 'hidden' || pose === 'clasped') hand.visible = false;
-      else {
-        const a = pose === 'resting' ? null : handArt(pose, side, rig.images);
-        if (a) {
-          hand.sprite = a.sprite; hand.pivot = a.anchor; hand.sx = hand.sy = a.scale * HAND_K;
-          hand.rot = ARMDIR[side] - (a.flip ? 180 - a.dir : a.dir);
-          if (a.flip) hand.sx = -hand.sx;
-        }
-        hand.sx *= 1 + 0.15 * reach; hand.sy *= 1 + 0.15 * reach;
-      }
+      const hand = N[`hand_${side}`], hole = N[`cuffhole_${side}`];
+      hole.at = wr.at; hole.rot = fr; hole.meta.axis = ARMDIR[side];
       const front = P['Arm_Front_' + side];
       const zb = front === 'face' ? 18 : front === 'back' ? 3 : 10;
       for (const id of [`upper_arm_${side}`, `forearm_${side}`, `hand_${side}`]) N[id].z = zb + (N[id].base.z - 10);
       if (front === 'face') N[`upper_arm_${side}`].z = 10.2;   // shoulder still sits under the face
-      if (P['Elbow_Bend_' + side] > 150 || reach > 0.3) N[`forearm_${side}`].z = N[`upper_arm_${side}`].z + 0.05;   // folded: forearm comes toward the viewer
+      if (P['Elbow_Bend_' + side] > 150 || reach > 0.3) fa.z = ua.z + 0.05;   // folded: forearm comes toward the viewer
+      // the hand comes out in front of the cuff when the forearm points toward the viewer
+      const handFront = reach > 0.2;
+      hand.draw = null; hand.meta.front = false; hand.meta.bend = 0; hole.meta.open = 0;
+      hand.rot = bend;                                               // ref sprite: turns at the cuff
+      if (pose === 'hidden' || pose === 'clasped') hand.visible = false;
+      else {
+        const a = pose === 'resting' ? null : handArt(pose, side);
+        if (a) {
+          hand.draw = drawHand; hand.meta.sprite = a.sprite; hand.meta.fit = a;
+          hand.sx = hand.sy = a.scale * (1 + 0.12 * reach);
+          hand.rot = ARMDIR[side] - a.dir; hand.meta.bend = bend;      // bends at its own wrist joint
+          hand.meta.front = handFront;
+          if (handFront) { hole.meta.open = Math.min(1, (reach - 0.15) * 1.6); hole.z = fa.z + 0.01; hand.z = fa.z + 0.02; }
+        }
+      }
     }
     N.hands_pair.visible = P.Hand_Pose_R === 'clasped' && P.Hand_Pose_L === 'clasped';
     // legs

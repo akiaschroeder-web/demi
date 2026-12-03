@@ -116,6 +116,7 @@ export class Rig {
 // point in the node's local space (sprite pixel minus pivot) to its deformed position.
 const occCache = new WeakMap();
 function occupancy(im, g) {
+  if (im.dynamic) return new Uint8Array(g * g).fill(1);     // redrawn every frame: draw every cell
   let byG = occCache.get(im);
   if (!byG) occCache.set(im, (byG = {}));
   if (byG[g]) return byG[g];

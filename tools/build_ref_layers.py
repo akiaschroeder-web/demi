@@ -288,6 +288,19 @@ def arm_masks(side):
 
 
 arms = {s: arm_masks(s) for s in ("R", "L")}
+# the wrist point is the centre of the cuff's opening: on the cut line A-B, halfway across the
+# cuff's width (A-B's own midpoint sits toward one corner, the line being slanted)
+for s, m in arms.items():
+    E = np.array(m["E"], float); r = np.radians(m["dir"]); u = np.array([np.cos(r), np.sin(r)]); n_ = np.array([-u[1], u[0]])
+    ys, xs = np.nonzero(m["fore"])
+    t = (xs - E[0]) * u[0] + (ys - E[1]) * u[1]; p = (xs - E[0]) * n_[0] + (ys - E[1]) * n_[1]
+    sel = t > t.max() - 20
+    pc = (p[sel].min() + p[sel].max()) / 2
+    A_, B_ = (ARM["A"], ARM["B"]) if s == "R" else ((MX - ARM["A"][0], ARM["A"][1]), (MX - ARM["B"][0], ARM["B"][1]))
+    A_, B_ = np.array(A_, float), np.array(B_, float)
+    pa, pb = (A_ - E) @ n_, (B_ - E) @ n_
+    k = (pc - pa) / (pb - pa)
+    m["W"] = tuple(A_ + (B_ - A_) * k)
 glove = np.array([246, 238, 240])
 for s, m in arms.items():
     save(f"upper_arm_{s}", BGR, m["upper"])
@@ -360,8 +373,35 @@ RIB = [(496, 284), (531, 284), (549, 322), (553, 370), (499, 370), (493, 322)]
 rib = TORSO & poly(RIB)
 save("ribbon", BGR, rib, note="bell + tie")
 torso_img = fill_from(torso_img, TORSO & ~rib, rib & (YY > 300), 5)
-save("torso", torso_img, TORSO | sockets | neck_ext | _under,
-     alpha_src=np.where(TORSO, F[..., 3], np.where(neck_ext, neck_a, 255)).astype(np.uint8), note="jacket, collar, neck; sockets filled")
+# the neck is its own layer (drawn behind the jacket) so it can twist with the head: everything
+# above the collar line inside the neck column, plus a strip continuing down behind the collar so
+# nothing opens up when it shifts
+_skin = (Hc < 25) & (Sc > 40) & (Vc > 90)
+_collar_top = np.full(Ww, 10 ** 6)
+NECK = np.zeros_like(FIG)
+NECK_BEHIND = np.zeros_like(FIG)
+for _x in range(int(_cx - 30), int(_cx + 31)):
+    # the collar starts at the first non-skin pixel (its dark outline counts, except for the chin's
+    # cast shadow in the middle)
+    ys = [y for y in range(240, 300) if TORSO[y, _x] and not _skin[y, _x]
+          and not (BGR[y, _x].max() < 70 and abs(_x - _cx) < 13 and y < 274)]
+    _collar_top[_x] = ys[0] if ys else 300
+_xr = np.arange(int(_cx - 30), int(_cx + 31))
+_ct = _collar_top[_xr].copy()
+for _i, _x in enumerate(_xr):                           # median over neighbours: no 1-px spikes
+    _collar_top[_x] = int(np.median(_ct[max(0, _i - 4):_i + 5]))
+    col = (TORSO | neck_ext)[:, _x]
+    NECK[:_collar_top[_x], _x] = col[:_collar_top[_x]]
+    NECK_BEHIND[_collar_top[_x]:_collar_top[_x] + 18, _x] = True
+NECK &= YY > 196
+NECK_BEHIND &= (_edge > -1) & ~NECK
+neck_layer = torso_img.copy()
+neck_layer[NECK_BEHIND] = neck_img[NECK_BEHIND]
+_neck_alpha = np.where(TORSO, F[..., 3], np.where(neck_ext, neck_a, 255)).astype(np.uint8)
+_neck_alpha = np.where(NECK_BEHIND, (np.clip(_edge + 0.5, 0, 1) * 255).astype(np.uint8), _neck_alpha)
+save("neck", neck_layer, NECK | NECK_BEHIND, alpha_src=_neck_alpha, note="neck (twists with the head)")
+save("torso", torso_img, (TORSO | sockets | neck_ext | _under) & ~NECK,
+     alpha_src=np.where(TORSO, F[..., 3], np.where(neck_ext, neck_a, 255)).astype(np.uint8), note="jacket, collar; sockets filled")
 
 meta = dict(frame=[Ww, Hh], face_cx=FACE_CX, eyes=eye_info,
             arms={s: dict(P=list(map(float, m["P"])), E=list(map(float, m["E"])), W=list(map(float, m["W"])), dir=m["dir"]) for s, m in arms.items()},
