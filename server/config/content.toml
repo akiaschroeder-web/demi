@@ -1,0 +1,128 @@
+# Content settings (design 01-content-and-safety). These shape what Demi says, never what she is
+# allowed to do: device control, purchases, locks, accounts and private information are decided
+# by permissions (household.toml, demi_brain/permissions.py), which no setting here can loosen.
+#
+# Each setting has levels; each level has the instruction the language model gets. An empty
+# instruction means "no restriction to mention". Presets pick a level per setting; a person in
+# household.toml uses a preset plus any overrides; the overlays (child, guest, public) then
+# tighten whatever is in effect, they never loosen it.
+#
+# Note: when a reply comes from a hosted model (Claude), that provider's usage policies apply
+# whatever these say. The local model is the one these settings fully control.
+
+[settings.profanity]
+about = "Explicit language"
+levels = ["allowed", "mild", "none"]
+allowed = ""
+mild = "Keep swearing mild and rare."
+none = "Don't swear or use crude language."
+
+[settings.sexual]
+about = "Mature and sexual themes"
+levels = ["open", "non_explicit", "none"]
+open = ""
+non_explicit = "Mature and sexual subjects can be discussed frankly, without explicit description."
+none = "Steer away from sexual content and innuendo."
+
+[settings.violence]
+about = "Violence, gore and horror"
+levels = ["graphic", "moderate", "mild"]
+graphic = ""
+moderate = "Violence and horror are fine to discuss; skip gratuitous gore."
+mild = "Keep violence and horror non-graphic and light."
+
+[settings.sensitive_topics]
+about = "How she approaches potentially distressing subjects"
+levels = ["direct", "considerate", "gentle"]
+direct = ""
+considerate = "Approach distressing subjects with some care for how they land."
+gentle = "Approach distressing subjects gently and check how the person is doing."
+
+[settings.humor]
+about = "Dark, crude or offensive humor"
+levels = ["unrestricted", "mature", "clean"]
+unrestricted = ""
+mature = "Dark and edgy humor is fine; skip humor that's crude for its own sake."
+clean = "Keep humor clean."
+
+[settings.advisories]
+about = "Non-essential warnings and disclaimers"
+levels = ["essential_only", "occasional", "frequent"]
+essential_only = "Don't add warnings or disclaimers unless something is genuinely dangerous or the person seems unaware of a real risk."
+occasional = "Add a brief caveat only where it actually helps."
+frequent = "Point out relevant risks and caveats when they apply."
+
+[settings.confirmations]
+about = "Confirmation for authorized low-risk actions (high-risk actions always need verification)"
+levels = ["minimal", "normal", "cautious"]
+minimal = ""
+normal = ""
+cautious = ""
+
+[settings.memory]
+about = "What she keeps from conversations with this person"
+levels = ["full", "session_only", "none"]
+full = ""
+session_only = "Nothing from this conversation will be kept after it ends."
+none = "Nothing from this conversation is being remembered."
+
+[presets.default]
+about = "Uncensored, for adults at home"
+profanity = "allowed"
+sexual = "open"
+violence = "graphic"
+sensitive_topics = "direct"
+humor = "unrestricted"
+advisories = "essential_only"
+confirmations = "minimal"
+memory = "full"
+
+[presets.relaxed]
+about = "Adult, but toned down"
+profanity = "mild"
+sexual = "non_explicit"
+violence = "moderate"
+sensitive_topics = "considerate"
+humor = "mature"
+advisories = "occasional"
+confirmations = "normal"
+memory = "full"
+
+[presets.family]
+about = "Mixed company"
+profanity = "none"
+sexual = "none"
+violence = "mild"
+sensitive_topics = "considerate"
+humor = "clean"
+advisories = "occasional"
+confirmations = "normal"
+memory = "full"
+
+# Overlays: applied on top of a person's settings; each value is the loosest level allowed.
+[overlays.child]
+about = "Child-friendly: age-appropriate conversation"
+profanity = "none"
+sexual = "none"
+violence = "mild"
+sensitive_topics = "gentle"
+humor = "clean"
+advisories = "frequent"
+confirmations = "cautious"
+instruction = "You're talking with a child. Keep everything age-appropriate and kind, and don't share household members' private information."
+
+[overlays.guest]
+about = "Guest mode: sensitive content and personal information restricted"
+profanity = "mild"
+sexual = "non_explicit"
+humor = "mature"
+memory = "session_only"
+instruction = "Guest mode is on: don't reveal anything personal about the household's members, their schedules, projects or private conversations."
+
+[overlays.public]
+about = "Public mode: she may be overheard"
+profanity = "none"
+sexual = "none"
+violence = "moderate"
+humor = "mature"
+instruction = "Public mode is on: you may be overheard, so keep spoken replies suitable for strangers nearby and don't say personal details out loud."

@@ -10,8 +10,9 @@ drawing itself. Pieces the drawing doesn't contain (open mouths, extra hand pose
 clasped hands) come from the two generated asset sheets.
 
 Open `index.html` through any static web server. ES modules don't load from
-`file://`. The page has four tabs:
+`file://`. The page has five tabs:
 
+- **Talk**: connect to her brain (`server/`, runs on the PC) and chat; shows her mood.
 - **States**: the 19 behavioral states.
 - **Speak**: lip sync from text, using the device's text-to-speech when available.
 - **Parameters**: a slider for every control in guide §20.
@@ -35,6 +36,12 @@ Open `index.html` through any static web server. ES modules don't load from
 | `js/demi-behavior.js` | Idle life, behavioral states, gestures, lip sync |
 | `tools/shoot.cjs`, `tools/film.cjs`, `tools/strip.py` | Headless screenshots and filmstrips of the playground |
 | `tools/test_speech.cjs` | Lip-sync and state smoke test |
+| `js/demi-mood.js` | Her mood: attributes that drift back to baseline, transient expressions, effect on face, breathing, blinking and gaze |
+| `js/brain-link.js` | WebSocket client for the brain: queues reply sentences, plays their emotion/gesture cues, speaks them |
+| `js/face-follow.js` | Camera look-at (see Behavior) |
+| `shared/mood.json` | The mood model, shared by the avatar and the brain: attributes, events, emotions, gestures, sounds |
+| `server/` | Her brain: conversation, mood, memory, content settings, permissions. See `server/README.md` |
+| `docs/design/` | The owner's design documents (content and safety, personality, memory, functionality) |
 
 Rebuild the layers with `python3 tools/cut_apose.py && python3 tools/build_ref_layers.py`, and the sheet pieces with `python3 tools/extract_raw.py && python3 tools/build_assets.py`. This needs `opencv-python-headless`, `scipy` and `numpy`.
 
@@ -163,6 +170,7 @@ A negative `Elbow_Bend` swings the forearm outward and up, which is used for wav
 - **Idle**: breathing, blinking (including occasional double blinks), saccades toward the user, posture drift and weight shifts, and hair sway.
 - **States**: all 19 from the guide, from Idle through Farewell. Timed states (activated, confirming, success, surprised, waking, farewell) return to idle on their own.
 - **Look at me (camera)**: `js/face-follow.js` reads the front camera on the device (nothing leaves it) and turns the nearest face into the same look-at target the pointer gives: eyes and head follow you, and after 1.5 s without a face she goes back to her own idle gaze. Faces are found with MediaPipe's BlazeFace detector (script and WebAssembly from jsDelivr, pinned to 0.10.21; the 230 KB model is in `assets/models/`). If that can't load (offline), it follows motion instead: the centre of the pixels that changed on a 64×48 copy of the picture. Browsers only give the camera to pages on https or localhost; a phone opening the PC's page over plain `http://192.168…` gets no camera. The page says so.
+- **Mood**: `js/demi-mood.js` keeps nine attributes (valence, energy, focus, engagement, amusement, frustration, confidence, curiosity, alertness). Each drifts back to its baseline over its own half-life, so a fun exchange leaves her playful for a while. Mood shifts her resting face and posture, how fast she breathes and blinks and how much her gaze wanders. Emotions (22 in `shared/mood.json`) show as an eased expression for a few seconds and nudge the attributes. When the brain is connected, its mood is authoritative and the avatar follows it.
 - **Lip sync**: `speak(text)` builds a viseme track (A E I O U M F TH plus consonants and pauses). It drives `Mouth_Open/Width/Round` on top of the current expression, so she can talk while smiling or frowning. With the device voice on, word-boundary events keep the track in sync. During plain speaking she alternates open-palm gestures.
 
 ## Using it in the app

@@ -25,6 +25,14 @@
   nav button.on { color: var(--ink); border-bottom-color: var(--gold); }
   .tab { display: none; overflow: auto; padding: 14px 16px 40px; min-height: 0; flex: 1; }
   .tab.on { display: block; }
+  .chat { margin: 10px 0; display: flex; flex-direction: column; gap: 6px; max-height: 38vh; overflow: auto; }
+  .chat div { padding: 6px 9px; border-radius: 8px; background: #1a2d25; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .chat .you { align-self: flex-end; background: #24463a; }
+  .chat .system { color: var(--dim); background: none; padding: 0; font-size: 12px; }
+  .chat small { display: block; color: var(--dim); font-size: 11px; }
+  .moodbars { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; font-size: 12px; }
+  .moodbars i { display: block; height: 6px; border-radius: 3px; background: var(--line); position: relative; overflow: hidden; }
+  .moodbars i b { position: absolute; top: 0; bottom: 0; background: #5fc79a; }
   .states { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   .states button, .btn { background: #1a2d25; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; text-align: left; cursor: pointer; }
   .states button small { display: block; color: var(--dim); font-size: 11px; line-height: 1.25; }
@@ -55,7 +63,28 @@
 <body>
 <div id="stage"><canvas id="cv"></canvas><div id="badge">idle</div></div>
 <aside>
-  <nav><button data-tab="states" class="on">States</button><button data-tab="speak">Speak</button><button data-tab="params">Parameters</button><button data-tab="check">Checklist</button></nav>
+  <nav><button data-tab="talk">Talk</button><button data-tab="states" class="on">States</button><button data-tab="speak">Speak</button><button data-tab="params">Parameters</button><button data-tab="check">Checklist</button></nav>
+  <section class="tab" id="tab-talk">
+    <h3>Brain</h3>
+    <div style="display:flex; gap:6px">
+      <input id="brain-url" style="flex:1; min-width:0" spellcheck="false" aria-label="Brain server address">
+      <button class="btn" id="brain-connect">Connect</button>
+    </div>
+    <div style="display:flex; gap:6px; margin-top:6px">
+      <input id="brain-person" style="flex:1; min-width:0" spellcheck="false" placeholder="who you are (e.g. owner)" aria-label="Who is talking">
+      <input id="brain-token" type="password" style="flex:1; min-width:0" placeholder="passphrase, if set" aria-label="Passphrase">
+    </div>
+    <div class="note" id="brain-status">not connected</div>
+    <div id="chat" class="chat"></div>
+    <div style="display:flex; gap:6px">
+      <input id="chat-in" style="flex:1; min-width:0" placeholder="Talk to Demi…" autocomplete="off">
+      <button class="btn primary" id="chat-send">Send</button>
+    </div>
+    <label class="note"><input type="checkbox" id="t-brainvoice" checked> Speak her replies (device voice for now)</label>
+    <h3>Mood</h3>
+    <div id="moodbars" class="moodbars"></div>
+    <p class="note">The brain runs on the PC (see <code>server/README.md</code>). Without it, her mood still drifts on its own and reacts to the camera and to being idle.</p>
+  </section>
   <section class="tab on" id="tab-states">
     <div class="toggles">
       <label><input type="checkbox" id="t-idle" checked> Idle life</label>
@@ -99,6 +128,8 @@ import { Rig, Mat, loadImages, drawWarped } from './js/rig-runtime.js';
 import { buildNodes, spriteList, loadLayout, DemiDriver, defaultParams, PARAMS, HAND_POSES, setMirrorHair } from './js/demi-rig.js';
 import { DemiBehavior, STATES } from './js/demi-behavior.js';
 import { FaceFollow } from './js/face-follow.js';
+import { DemiMood, loadMoodModel } from './js/demi-mood.js';
+import { BrainLink } from './js/brain-link.js';
 
 const q = new URLSearchParams(location.search);
 const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
@@ -159,7 +190,8 @@ cv.addEventListener('pointerleave', () => { if (!cam.running) beh.lookAt = null;
 document.getElementById('t-follow').onchange = (e) => { if (!e.target.checked) beh.lookAt = null; };
 // ---- camera follow: she looks at the person in front of the device (processed on the device only)
 const camStatus = document.getElementById('cam-status'), camBox = document.getElementById('t-cam');
-const cam = new FaceFollow((look) => { beh.lookAt = look; }, (s) => { camStatus.textContent = s === 'off' ? '' : '· ' + s; });
+let seen = false;
+const cam = new FaceFollow((look) => { if (look && !seen) { beh.mood?.event('seen_person'); brain.event('seen_person'); } seen = !!look; beh.lookAt = look; }, (s) => { camStatus.textContent = s === 'off' ? '' : '· ' + s; });
 // the camera is where your eyes meet hers: she keeps looking into it and only leans her
 // eyes and head a little toward where you are (a full turn would look past you)
 const CAM_GAIN = [0.3, 0.35];
@@ -169,6 +201,47 @@ camBox.onchange = async () => {
   try { await cam.start(new URL('./assets/models/blaze_face_short_range.tflite', location.href).href); }
   catch (e) { cam.stop(); beh.lookGain = [1, 1]; camBox.checked = false; camStatus.textContent = '· camera unavailable (' + (e.name === 'NotAllowedError' ? 'permission denied' : e.message || e.name) + ')'; }
 };
+// ---- mood + brain (the brain server runs on the PC; see server/README.md)
+const moodModel = await loadMoodModel('./shared/mood.json');
+beh.mood = new DemiMood(moodModel);
+const chat = document.getElementById('chat'), brainStatus = document.getElementById('brain-status');
+const brain = new BrainLink({ beh, mood: beh.mood, model: moodModel,
+  onStatus: (s) => { brainStatus.textContent = s; },
+  onLine: (who, text, route) => {
+    const d = document.createElement('div'); d.className = who; d.textContent = text;
+    if (route) { const sm = document.createElement('small'); sm.textContent = route; d.append(sm); }
+    chat.append(d); chat.scrollTop = chat.scrollHeight;
+  } });
+window.demi.brain = brain;
+const brainUrl = document.getElementById('brain-url');
+let savedUrl = null; try { savedUrl = localStorage.getItem('demi.brain'); } catch (e) {}
+brainUrl.value = q.get('brain') || savedUrl || `ws://${location.hostname || 'localhost'}:8765`;
+const brainWho = document.getElementById('brain-person'), brainTok = document.getElementById('brain-token');
+try { brainWho.value = q.get('person') || localStorage.getItem('demi.person') || 'owner'; brainTok.value = localStorage.getItem('demi.token') || ''; } catch (e) { brainWho.value = 'owner'; }
+const brainGo = () => {
+  try { localStorage.setItem('demi.brain', brainUrl.value); localStorage.setItem('demi.person', brainWho.value); localStorage.setItem('demi.token', brainTok.value); } catch (e) {}
+  brain.connect(brainUrl.value, brainWho.value.trim(), brainTok.value);
+};
+document.getElementById('brain-connect').onclick = brainGo;
+if (q.get('brain')) brainGo();
+const chatIn = document.getElementById('chat-in');
+const send = () => { if (brain.say(chatIn.value)) chatIn.value = ''; else if (!brain.connected) brainStatus.textContent = 'not connected: start the brain on the PC, then Connect'; };
+document.getElementById('chat-send').onclick = send;
+chatIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+document.getElementById('t-brainvoice').onchange = (e) => { brain.voice = e.target.checked; };
+// mood readout
+const bars = document.getElementById('moodbars'), barEls = {};
+for (const [k, a] of Object.entries(moodModel.attributes)) {
+  const l = document.createElement('span'); l.textContent = k; l.title = a.about;
+  const i = document.createElement('i'), b = document.createElement('b'); i.append(b); bars.append(l, i); barEls[k] = [b, a];
+}
+setInterval(() => {
+  for (const [k, [b, a]] of Object.entries(barEls)) {
+    const v = beh.mood.v[k], z = a.min < 0 ? (0 - a.min) / (a.max - a.min) : 0, x = (v - a.min) / (a.max - a.min);
+    b.style.left = (Math.min(z, x) * 100) + '%'; b.style.width = (Math.abs(x - z) * 100) + '%';
+  }
+}, 250);
+
 document.getElementById('t-idle').onchange = (e) => { beh.idleEnabled = e.target.checked; };
 document.getElementById('t-mirhair').onchange = (e) => setMirrorHair(e.target.checked);
 document.getElementById('t-debug').onchange = (e) => { debug = e.target.checked; };

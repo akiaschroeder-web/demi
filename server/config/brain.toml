@@ -1,0 +1,41 @@
+# Which language model answers, and where her data lives.
+# "Both" setup: everyday conversation runs on the local model (free, private, and fully under
+# the content settings); requests that need more reasoning go to Claude. If one is unreachable
+# the other answers. Either side can be switched off.
+
+[server]
+host = "0.0.0.0"          # listen on the home network; use 127.0.0.1 for this PC only
+port = 8765
+data_dir = "data"         # her memory database; relative to the server folder
+
+[local]
+enabled = true
+kind = "ollama"           # Ollama (https://ollama.com) running on this PC
+url = "http://127.0.0.1:11434"
+model = "qwen3:14b"       # pick one that fits your graphics card; see server/README.md
+temperature = 0.8
+context_tokens = 16384
+
+[cloud]
+enabled = true
+kind = "claude"
+model = "claude-opus-5-5"
+effort_chat = "low"       # everyday turns routed to the cloud
+effort_heavy = "high"     # planning, research, long analysis, code
+max_tokens = 4096
+# Reads ANTHROPIC_API_KEY (or an `ant auth login` profile) from the environment.
+
+[routing]
+# "auto": local by default, cloud for heavy requests; "local" or "cloud" forces one.
+mode = "auto"
+# A message is "heavy" when it is long or asks for work like this (simple keyword match for
+# now; replace with a classifier later).
+heavy_chars = 600
+heavy_words = ["plan", "research", "analyze", "analyse", "compare", "debug", "code", "script",
+  "write a", "draft", "outline", "design", "explain in detail", "step by step", "think hard"]
+# If the cloud model declines a request, try the local model.
+local_on_refusal = true
+
+[memory]
+recent_turns = 24         # turns kept word for word in working memory
+recall_limit = 8          # remembered facts/journal entries added to each turn

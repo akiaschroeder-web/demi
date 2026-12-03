@@ -1,0 +1,53 @@
+{
+  "_about": "Demi's persistent mood model (design 02-personality §6-7). Read by the avatar (js/demi-mood.js) and the brain server (server/demi_brain/mood.py). Attributes drift back to their baseline with the given half-life in seconds. Emotions are what her replies are tagged with: 'impulse' nudges the mood, 'face' is a short-lived expression on top of it (avatar parameter offsets, scaled by intensity).",
+  "attributes": {
+    "valence":     { "baseline": 0.3,  "min": -1, "max": 1, "half_life": 900,  "about": "overall mood, unhappy to happy" },
+    "energy":      { "baseline": 0.6,  "min": 0,  "max": 1, "half_life": 1800, "about": "physical and conversational liveliness" },
+    "focus":       { "baseline": 0.4,  "min": 0,  "max": 1, "half_life": 180,  "about": "degree of concentration" },
+    "engagement":  { "baseline": 0.35, "min": 0,  "max": 1, "half_life": 240,  "about": "interest in the current activity" },
+    "amusement":   { "baseline": 0.15, "min": 0,  "max": 1, "half_life": 420,  "about": "inclination toward humor" },
+    "frustration": { "baseline": 0.0,  "min": 0,  "max": 1, "half_life": 1500, "about": "reaction to obstacles and repeated failures" },
+    "confidence":  { "baseline": 0.7,  "min": 0,  "max": 1, "half_life": 2400, "about": "certainty in her current approach" },
+    "curiosity":   { "baseline": 0.5,  "min": 0,  "max": 1, "half_life": 600,  "about": "desire to investigate or understand" },
+    "alertness":   { "baseline": 0.5,  "min": 0,  "max": 1, "half_life": 90,   "about": "responsiveness to her surroundings" }
+  },
+  "events": {
+    "spoken_to":    { "engagement": 0.15, "alertness": 0.3, "energy": 0.03 },
+    "seen_person":  { "alertness": 0.25, "engagement": 0.05 },
+    "idle_minute":  { "energy": -0.015, "engagement": -0.04, "alertness": -0.05 },
+    "task_done":    { "valence": 0.15, "confidence": 0.1, "frustration": -0.15 },
+    "task_failed":  { "valence": -0.1, "frustration": 0.2, "confidence": -0.08 },
+    "late_night":   { "energy": -0.2 }
+  },
+  "emotions": {
+    "content":       { "impulse": { "valence": 0.05 },                          "face": { "Mouth_Form": 0.25, "Eye_Smile": 0.1 } },
+    "happy":         { "impulse": { "valence": 0.15, "energy": 0.05 },          "face": { "Mouth_Form": 0.6, "Eye_Smile": 0.4, "Brow_L": 0.2, "Brow_R": 0.2 } },
+    "excited":       { "impulse": { "valence": 0.15, "energy": 0.15, "engagement": 0.15 }, "face": { "Mouth_Form": 0.7, "Mouth_Open": 0.2, "Brow_L": 0.45, "Brow_R": 0.45, "Pupil_Size": 0.15, "Body_Y": 0.2 } },
+    "amused":        { "impulse": { "amusement": 0.25, "valence": 0.05 },       "face": { "Mouth_Form": 0.55, "Eye_Smile": 0.35, "Brow_R": 0.3 } },
+    "proud":         { "impulse": { "confidence": 0.15, "valence": 0.08 },      "face": { "Mouth_Form": 0.5, "Eye_Smile": 0.2, "Head_Y": -4, "Body_Y": 0.25 } },
+    "curious":       { "impulse": { "curiosity": 0.2, "engagement": 0.1 },      "face": { "Brow_L": 0.35, "Brow_R": 0.15, "Head_Z": 7, "Pupil_Size": 0.1 } },
+    "focused":       { "impulse": { "focus": 0.25 },                            "face": { "Brow_Form": -0.3, "Brow_L": -0.1, "Brow_R": -0.1, "Mouth_Form": -0.1 } },
+    "confused":      { "impulse": { "confidence": -0.05 },                      "face": { "Brow_Form": 0.6, "Brow_R": 0.35, "Mouth_Form": -0.3, "Head_Z": 9 } },
+    "surprised":     { "impulse": { "alertness": 0.3, "engagement": 0.1 },      "face": { "Eye_Open_L": 0.2, "Eye_Open_R": 0.2, "Brow_L": 0.7, "Brow_R": 0.7, "Mouth_Open": 0.35, "Mouth_Round": 0.6, "Pupil_Size": -0.2 } },
+    "embarrassed":   { "impulse": { "valence": -0.03 },                         "face": { "Blush": 0.5, "Mouth_Form": 0.15, "Eye_X": 0.5, "Eye_Y": 0.3, "Brow_Form": 0.4 } },
+    "annoyed":       { "impulse": { "frustration": 0.12, "valence": -0.05 },    "face": { "Eye_Open_L": -0.25, "Eye_Open_R": -0.25, "Brow_L": -0.3, "Brow_R": -0.15, "Mouth_Form": -0.3 } },
+    "frustrated":    { "impulse": { "frustration": 0.25, "valence": -0.1 },     "face": { "Brow_Form": -0.6, "Brow_L": -0.25, "Brow_R": -0.25, "Mouth_Form": -0.45 } },
+    "skeptical":     { "impulse": { "curiosity": 0.05 },                        "face": { "Brow_R": 0.6, "Brow_L": -0.2, "Eye_Open_L": -0.15, "Mouth_Form": -0.05, "Head_Z": -4 } },
+    "concerned":     { "impulse": { "valence": -0.05, "focus": 0.1 },           "face": { "Brow_Form": 0.8, "Brow_L": 0.15, "Brow_R": 0.15, "Mouth_Form": -0.25 } },
+    "disappointed":  { "impulse": { "valence": -0.12, "energy": -0.05 },        "face": { "Brow_Form": 0.5, "Mouth_Form": -0.4, "Eye_Open_L": -0.15, "Eye_Open_R": -0.15, "Head_Y": 5 } },
+    "bored":         { "impulse": { "engagement": -0.2, "energy": -0.05 },      "face": { "Eye_Open_L": -0.3, "Eye_Open_R": -0.3, "Mouth_Form": -0.05, "Head_Z": -5 } },
+    "sleepy":        { "impulse": { "energy": -0.2 },                           "face": { "Eye_Open_L": -0.45, "Eye_Open_R": -0.45, "Head_Y": 6 } },
+    "mischievous":   { "impulse": { "amusement": 0.2, "energy": 0.05 },         "face": { "Mouth_Form": 0.45, "Eye_Open_L": -0.15, "Eye_Open_R": -0.15, "Brow_L": -0.15, "Brow_R": 0.35, "Eye_X": 0.3 } },
+    "determined":    { "impulse": { "focus": 0.2, "confidence": 0.08 },        "face": { "Brow_Form": -0.4, "Mouth_Form": 0.1, "Body_Y": 0.2 } },
+    "relieved":      { "impulse": { "frustration": -0.25, "valence": 0.1 },     "face": { "Mouth_Form": 0.4, "Eye_Smile": 0.25, "Body_Y": -0.15 } },
+    "affectionate":  { "impulse": { "valence": 0.1 },                           "face": { "Mouth_Form": 0.55, "Eye_Smile": 0.45, "Blush": 0.25, "Head_Z": 5 } },
+    "indifferent":   { "impulse": { "engagement": -0.08 },                      "face": { "Mouth_Form": -0.05, "Eye_Open_L": -0.15, "Eye_Open_R": -0.15 } }
+  },
+  "gestures": {
+    "_about": "Gestures she can make with the current art; each maps to an avatar state for a few seconds.",
+    "nod": "confirming", "think": "thinking", "explain": "explaining", "present": "presenting",
+    "thumbs_up": "success", "wave": "farewell", "clasp_hands": "listening", "start": "surprised",
+    "apologetic": "apologizing", "unimpressed": "unimpressed", "stretch": "waking"
+  },
+  "vocals": ["laugh", "chuckle", "sigh", "hum", "yawn", "hmm", "gasp", "scoff"]
+}

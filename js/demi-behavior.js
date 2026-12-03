@@ -100,6 +100,15 @@ export class DemiBehavior {
     this.manual = new Set();          // params pinned by the UI sliders
     this.onState = null;
     this.hold = false;                // screenshots: keep timed states, no blinking
+    this.mood = null;                 // DemiMood: colours expressions and idle habits (demi-mood.js)
+    this.tempUntil = 0;               // a gesture state held for a few seconds, then back
+  }
+
+  // a gesture from her reply: show that state for a while, then return to talking or idle
+  perform(stateName, dur = 3) {
+    if (!STATES[stateName]) return;
+    this.setState(stateName);
+    this.tempUntil = this.t + (STATES[stateName].dur || dur);
   }
 
   setState(name) {
@@ -111,8 +120,8 @@ export class DemiBehavior {
   speak(text, opts = {}) {
     const vis = visemes(text);
     const rate = opts.rate || 1;
-    this.speech = { text, vis, rate, t: 0, idx: 0, sync: null, onEnd: opts.onEnd, gestureT: 0 };
-    if (!['explaining', 'presenting', 'speaking'].includes(this.state)) this.setState('speaking');
+    this.speech = { text, vis, rate, t: 0, idx: 0, sync: null, onEnd: opts.onEnd, gestureT: 0, autoGesture: opts.gestures !== false };
+    if (!this.tempUntil && !['explaining', 'presenting', 'speaking'].includes(this.state)) this.setState('speaking');
     if (opts.voice !== false && 'speechSynthesis' in window) {
       try {
         speechSynthesis.cancel();
@@ -135,14 +144,15 @@ export class DemiBehavior {
     this.t += dt; this.stateT += dt;
     const st = STATES[this.state];
     if (st.dur && !this.hold && this.stateT > st.dur) this.setState(st.next);
+    if (this.tempUntil && this.t > this.tempUntil) { this.tempUntil = 0; if (!st.dur) this.setState(this.speech ? 'speaking' : 'idle'); }
     const S = STATES[this.state];
     const target = Object.assign(defaultParams(), S.p);
     // ---- idle life
-    const breathRate = S.breath ?? 1;
+    const breathRate = (S.breath ?? 1) * (this.mood ? this.mood.breathRate() : 1);
     target.Breathing = 0.5 + 0.5 * Math.sin(this.t * 2 * Math.PI / (4.2 / breathRate));
     if (this.idleEnabled) {
       // gaze: mostly at the user, small saccades; bigger glances when waiting
-      const roam = S.gaze ?? 0.35;
+      const roam = (S.gaze ?? 0.35) * (this.mood ? this.mood.gazeRoam() : 1);
       if (this.t > this.nextGaze) {
         const big = Math.random() < roam * 0.4;
         this.gaze = big ? [(Math.random() * 2 - 1) * 0.8, (Math.random() * 2 - 1) * 0.4] : [(Math.random() * 2 - 1) * 0.15 * (roam + 0.3), (Math.random() * 2 - 1) * 0.1];
@@ -163,6 +173,8 @@ export class DemiBehavior {
       target.Eye_X = this.lookAt[0] * ge; target.Eye_Y = this.lookAt[1] * ge;
       target.Head_X = this.lookAt[0] * 18 * gh; target.Head_Y = this.lookAt[1] * 10 * gh;
     }
+    // ---- mood: shades every expression and posture
+    if (this.mood) { if (!this.hold) this.mood.step(dt); this.mood.apply(target, S); }
     // ---- gestures
     const g = S.gesture, gt = this.stateT;
     if (g === 'nod') target.Head_Y += 9 * Math.sin(Math.min(gt, 1.2) / 1.2 * Math.PI * 2) * (gt < 1.2 ? 1 : 0);
@@ -183,7 +195,7 @@ export class DemiBehavior {
         this.blink = u < 0.4 ? 1 - u / 0.4 : Math.min(1, (u - 0.4) / 0.6);
         if (u >= 1) {
           this.blinkT = -1; this.blink = 1;
-          this.nextBlink = this.t + (blinkMode === 'slow' ? 2 + Math.random() * 2 : (Math.random() < 0.15 ? 0.25 : 2 + Math.random() * 4));
+          this.nextBlink = this.t + (blinkMode === 'slow' ? 2 + Math.random() * 2 : (Math.random() < 0.15 ? 0.25 : (2 + Math.random() * 4) * (this.mood ? this.mood.blinkScale() : 1)));
         }
       }
     } else this.blink = 1;
@@ -225,7 +237,7 @@ export class DemiBehavior {
     if (cur.v === 'A' || cur.v === 'O') { target.Brow_L += 0.18; target.Brow_R += 0.18; }
     target.Head_Y += Math.sin(sp.t * 5.3) * 2; target.Head_Z += Math.sin(sp.t * 2.1) * 1.5;
     // natural gestures while talking: alternate presenting hand every couple of sentences
-    if (this.state === 'speaking') {
+    if (this.state === 'speaking' && sp.autoGesture) {   // (off when her reply picks its own gestures)
       sp.gestureT += dt;
       const phase = Math.floor(sp.gestureT / 2.6) % 3;
       if (phase === 1) Object.assign(target, PALM_L);

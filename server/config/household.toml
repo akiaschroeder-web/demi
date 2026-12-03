@@ -1,0 +1,39 @@
+# People Demi knows, their role (what they may make her DO) and their content preset (what she
+# may SAY with them). Roles and content are separate on purpose (design 01, 04 §16).
+# Fill in real people here; the brain never edits this file. Unknown speakers get the "unknown"
+# entry. Recognising who is speaking (voice, face, phone) comes later; for now the device says
+# who it is when it connects, which is fine at home but is NOT authentication.
+
+[people.owner]
+name = "Owner"            # change to your name
+role = "administrator"
+preset = "default"
+# token = "pick-a-passphrase"  # if set, a device must send it to be treated as this person
+
+# [people.example]
+# name = "Sam"
+# role = "household_member"
+# preset = "relaxed"
+# overrides = { profanity = "mild" }
+# overlays = []           # e.g. ["child"] for a child
+
+[people.unknown]
+name = "someone Demi doesn't know"
+role = "unknown"
+preset = "family"
+overlays = ["guest"]
+
+# Roles and the highest action sensitivity each may use (design 04 §16).
+# minimal < low < moderate < elevated < high < critical
+[roles.administrator]
+max_sensitivity = "critical"
+[roles.household_member]
+max_sensitivity = "high"
+[roles.restricted_member]
+max_sensitivity = "low"
+[roles.regular_guest]
+max_sensitivity = "low"
+[roles.temporary_visitor]
+max_sensitivity = "minimal"
+[roles.unknown]
+max_sensitivity = "minimal"
