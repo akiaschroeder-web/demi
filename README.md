@@ -162,6 +162,7 @@ A negative `Elbow_Bend` swings the forearm outward and up, which is used for wav
 
 - **Idle**: breathing, blinking (including occasional double blinks), saccades toward the user, posture drift and weight shifts, and hair sway.
 - **States**: all 19 from the guide, from Idle through Farewell. Timed states (activated, confirming, success, surprised, waking, farewell) return to idle on their own.
+- **Look at me (camera)**: `js/face-follow.js` reads the front camera on the device (nothing leaves it) and turns the nearest face into the same look-at target the pointer gives: eyes and head follow you, and after 1.5 s without a face she goes back to her own idle gaze. Faces are found with MediaPipe's BlazeFace detector (script and WebAssembly from jsDelivr, pinned to 0.10.21; the 230 KB model is in `assets/models/`). If that can't load (offline), it follows motion instead: the centre of the pixels that changed on a 64×48 copy of the picture. Browsers only give the camera to pages on https or localhost; a phone opening the PC's page over plain `http://192.168…` gets no camera. The page says so.
 - **Lip sync**: `speak(text)` builds a viseme track (A E I O U M F TH plus consonants and pauses). It drives `Mouth_Open/Width/Round` on top of the current expression, so she can talk while smiling or frowning. With the device voice on, word-boundary events keep the track in sync. During plain speaking she alternates open-palm gestures.
 
 ## Using it in the app
