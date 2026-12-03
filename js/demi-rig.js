@@ -489,7 +489,7 @@ const PERSP_D = 1100;
 // round it, the whole head (hair, outline and all) travels HEAD_SHIFT*sin(turn) toward the turn. Without it
 // the hair's outline stood still and only the face moved inside it.
 const HEAD_SHIFT = 26;
-const ART_YAW = 8;   // the art's own built-in turn toward the viewer's right, in degrees
+const MIRROR_LEFT = true;   // left turns = mirrored right turns (see the driver)
 // how much of the head turns as a solid. A point turns fully unless it is close to the outline, where
 // the turn fades out so the outline stays put. Fading it over the whole head (as before) made the side
 // turning toward the viewer stretch ~1.4x and the near eye grow ~28% (a real head: ~8%), so the face
@@ -625,13 +625,21 @@ export class DemiDriver {
     // (Live2D rigs rotate the head at the four corner keys, or the face looks shrunk and stiff there)
     N.head.rot = P.Head_Z * 0.7 - bodyX * 3 + (P.Head_X / 30) * (P.Head_Y / 30) * 6;
     N.head.at = [N.head.at[0], N.head.at[1] + P.Head_Y * 0.12];
-    // the art is not drawn straight on: it is already turned ~8 deg toward the viewer's right (her
-    // image-left eye is 46 px wide, the other 38). A right turn adds to that; a left turn first has to
-    // undo it, so with the same angle both ways -30 ended with two equal eyes on a face that only slid
-    // sideways (flat cardboard) while +30 looked properly turned. Turning left therefore goes further,
-    // past the straight-on pose by as much as a right turn goes past the art's own angle.
-    const hx = P.Head_X * 0.72 * (P.Head_X < 0 ? 1 + 2 * ART_YAW / 21.6 : 1);
-    const yaw = (hx + bodyX * 5) * Math.PI / 180, pitch = P.Head_Y * 0.5 * Math.PI / 180;
+    // the art is not drawn straight on (it is already turned ~8 deg toward the viewer's right: her
+    // image-left eye is 46 px wide, the other 38) and its hair is one-sided (bun, ear), so a left turn
+    // can never look like a right one by warping it the other way: it only undoes the built-in turn and
+    // the face slides sideways like cardboard. A left turn is therefore the right turn, mirrored: the
+    // whole head (face, hair, bun, hat) is warped for +|Head_X| and flipped about the face's centre line.
+    // (with a little hysteresis, so small idle head movements around 0 do not flip it back and forth)
+    if (!MIRROR_LEFT || P.Head_X > 4) this.mir = false; else if (P.Head_X < -4) this.mir = true;
+    const mir = !!this.mir, sg = mir ? -1 : 1;
+    const hx = sg * P.Head_X * 0.72;
+    const yaw = (hx + sg * bodyX * 5) * Math.PI / 180, pitch = P.Head_Y * 0.5 * Math.PI / 180;
+    if (mir) {
+      const hr = N.head.rot * Math.PI / 180;
+      N.head.sx = -1;                                                    // flip about head-local x = 8
+      N.head.at = [N.head.at[0] + 16 * Math.cos(hr), N.head.at[1] + 16 * Math.sin(hr)];
+    }
     const { FW, HW, BW, CW, UW, NW } = headModel(yaw, pitch);
     N.hair_under.warp = UW;
     // neck: its own layer, so it stays under the chin: the top follows the chin (turn, tilt, nod)
@@ -639,6 +647,7 @@ export class DemiDriver {
     {
       const H = N.head, hr = H.rot * Math.PI / 180, cs = Math.cos(hr), sn = Math.sin(hr);
       const CH = [4, 9], q = FW(...CH);                                    // chin, head-local
+      if (mir) q[0] = -q[0];
       const tx = H.at[0] + cs * q[0] - sn * q[1], ty = H.at[1] + sn * q[0] + cs * q[1];
       const C0 = [H.base.at[0] + CH[0], H.base.at[1] + CH[1]], o = TW(...C0);
       // the chin swings over the neck (which twists only part of the way), uncovering its near side
