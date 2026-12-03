@@ -562,6 +562,11 @@ NECK &= YY > 196
 NECK_BEHIND &= (_edge > -1) & ~NECK
 neck_layer = torso_img.copy()
 neck_layer[NECK_BEHIND] = neck_img[NECK_BEHIND]
+# the art's neck holds the chin's cast shadow (a dark V right under the chin, with the jaw's light edge
+# above it). That is part of the chin, not the neck: once the head turns or nods it was left behind on the
+# neck as a stray V. So the whole column gets the plain shaded neck instead
+_ncol = NECK & (_edge > -1)
+neck_layer[_ncol] = neck_img[_ncol]
 _neck_alpha = np.where(TORSO, F[..., 3], np.where(neck_ext, neck_a, 255)).astype(np.uint8)
 _neck_alpha = np.where(NECK_BEHIND, (np.clip(_edge + 0.5, 0, 1) * 255).astype(np.uint8), _neck_alpha)
 save("neck", neck_layer, NECK | NECK_BEHIND, alpha_src=_neck_alpha, note="neck (twists with the head)")
