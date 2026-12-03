@@ -57,7 +57,7 @@ const HAND_ART = {
   hand_relaxed_L: Object.assign(H('hand_relaxed_R', [80, 12], 115), { flip: true }),
   hand_back_R: H('hand_back_R', [32, 10], 90), hand_back_L: H('hand_back_L', [31, 10], 90),
   hand_fist_R: H('hand_fist_R', [35, 10], 90), hand_fist_L: H('hand_fist_L', [36, 10], 90),
-  hand_present_R: H('hand_present_R', [62, 44], 195, 1.4), hand_present_L: H('hand_present_L', [10, 44], -15, 1.4),
+  hand_present_R: H('hand_present_R', [62, 44], 195, 1.25), hand_present_L: H('hand_present_L', [10, 44], -15, 1.25),
   hand_wave_R: H('hand_wave_R', [32, 128], -90, 0.95), hand_wave_L: H('hand_wave_L', [30, 128], -90, 0.95),
   hand_palm_R: H('hand_palm_R', [24, 134], -90, 0.95), hand_palm_L: H('hand_palm_L', [27, 128], -90, 0.95),
   hand_grip_R: H('hand_grip_R', [14, 76], -50), hand_grip_L: H('hand_grip_L', [56, 76], -130),
@@ -375,6 +375,29 @@ function foreshorten(J0, J1, k, w, t0 = 0) {
     return [tt * u0 - ss * u1, tt * u1 + ss * u0];
   };
 }
+// Skinned arm (Live2D-style: one mesh bent at the elbow instead of two rigid cut-outs).
+// Works in shoulder space (origin at the shoulder pivot P, frame axes). Points blend from the
+// upper-arm transform to the forearm transform across a band around the elbow, so the sleeve
+// bends round instead of breaking. The forearm part is also foreshortened along its axis
+// (reach toward the viewer) and the upper arm thickens as it is raised.
+function armSkin(A, frDeg, reach, lift) {
+  const [Px, Py] = A.P, ex = A.E[0] - Px, ey = A.E[1] - Py, Lu = Math.hypot(ex, ey), u0 = ex / Lu, u1 = ey / Lu;
+  const vx = A.W[0] - A.E[0], vy = A.W[1] - A.E[1], Lf = Math.hypot(vx, vy), v0 = vx / Lf, v1 = vy / Lf;
+  const r = frDeg * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+  const k = 1 - 0.5 * reach, wide = 1 + 0.14 * reach, thick = 1 + 0.12 * lift;
+  const B = 16 + 10 * Math.min(1, Math.abs(frDeg) / 90);      // blend half-width (px), wider for sharper bends
+  return (x, y) => {
+    const ta = x * u0 + y * u1, sa = -x * u1 + y * u0;
+    const sa2 = sa * (1 + (thick - 1) * Math.max(0, Math.min(1, ta / Lu * 1.5)));
+    const pux = ta * u0 - sa2 * u1, puy = ta * u1 + sa2 * u0;
+    const qx = x - ex, qy = y - ey, tf = qx * v0 + qy * v1, sf = -qx * v1 + qy * v0;
+    const tf2 = tf > 0 ? tf * k : tf, sf2 = sf * (1 + (wide - 1) * Math.max(0, Math.min(1, tf / Lf * 1.5)));
+    const fx = tf2 * v0 - sf2 * v1, fy = tf2 * v1 + sf2 * v0;
+    const pfx = ex + c * fx - s * fy, pfy = ey + s * fx + c * fy;
+    let w = (ta - (Lu - B)) / (2 * B); w = Math.max(0, Math.min(1, w)); w = w * w * (3 - 2 * w);
+    return [pux + (pfx - pux) * w, puy + (pfy - puy) * w];
+  };
+}
 const inNode = (W, at) => (x, y) => { const p = W(x + at[0], y + at[1]); return [p[0] - at[0], p[1] - at[1]]; };
 // local stretch of a warp at a point (how much a small feature there widens / narrows)
 function stretch(W, p) {
@@ -403,9 +426,11 @@ export class DemiDriver {
     N.torso.at = [N.torso.base.at[0] + P.Body_X * 3, N.torso.base.at[1] + P.Breathing * -1.5];
     N.torso.sy = 1 + P.Breathing * 0.008;
     N.torso.sx = 1 - P.Breathing * 0.003;
-    const by = P.Body_X * 14 * Math.PI / 180;
-    const TW = sphereWarp([0, -170], 128, 900, by, 0, 0.8);        // torso-local cylinder (axis at x = 512)
-    const PW = sphereWarp([0, 40], 120, 900, by * 0.5, 0, 0.8);    // pelvis-local
+    const by = P.Body_X * 12 * Math.PI / 180;
+    // a cylinder a little wider than the jacket: the front panel travels with the turn and the far
+    // side's trim keeps some width instead of piling up against a fixed outline
+    const TW = sphereWarp([0, -170], 165, 900, by, 0, 0.8);        // torso-local cylinder (axis at x = 512)
+    const PW = sphereWarp([0, 40], 150, 900, by * 0.5, 0, 0.8);    // pelvis-local
     N.torso.warp = TW; N.pelvis.warp = PW;
     for (const id of ['head', 'ribbon', 'shoulder_R', 'shoulder_L']) N[id].at = TW(...N[id].at);
     N.ribbon.sx = stretch(TW, N.ribbon.base.at)[0];
@@ -413,19 +438,20 @@ export class DemiDriver {
     // head: tilt (rotation) + turn (spherical warp on every head layer)
     N.head.rot = P.Head_Z * 0.7 - P.Body_X * 3;
     N.head.at = [N.head.at[0] + P.Head_X * 0.12, N.head.at[1] + P.Head_Y * 0.25];
-    const yaw = (P.Head_X * 0.6 + P.Body_X * 5) * Math.PI / 180, pitch = P.Head_Y * 0.5 * Math.PI / 180;
-    const FW = sphereWarp(HEAD_C, 100, 120, yaw, pitch);                    // face surface
-    const HW0 = sphereWarp(HEAD_C, 114, 132, yaw, pitch * 0.9);             // bangs sit in front of it
+    const yaw = (P.Head_X * 0.5 + P.Body_X * 5) * Math.PI / 180, pitch = P.Head_Y * 0.5 * Math.PI / 180;
+    // the face is the front of a deep head: its outline and chin sit well inside the head's radius,
+    // so they travel with the turn (far cheek pushes out to the head outline, near side opens up)
+    const FW = sphereWarp(HEAD_C, 140, 190, yaw, pitch);                    // face surface
+    const HW0 = sphereWarp(HEAD_C, 150, 200, yaw, pitch * 0.9);             // bangs sit in front of it
     // the hat sits on the hairline: it moves with the bangs' surface at the brim, and the hair
     // tucked under the brim moves with the hat, so nothing opens up between them
     const brim = (x) => { const xc = Math.max(HEAD_C[0] - 100, Math.min(HEAD_C[0] + 100, x)), p = HW0(xc, BRIM_Y);
       return [p[0] - xc, p[1] - BRIM_Y]; };
     const HW = (x, y) => { const p = HW0(x, y), t = Math.max(0, Math.min(1, (BRIM_Y + 14 - y) / 28));
       if (t <= 0) return p; const d = brim(x); return [p[0] + (x + d[0] - p[0]) * t, p[1] + (y + d[1] - p[1]) * t]; };
-    const BW0 = sphereWarp(HEAD_C, 112, 130, -yaw * 0.3, -pitch * 0.25);    // back hair turns the other way
-    // ...but not where the hat covers it: there it stays seated under the brim
-    const BW = (x, y) => { const p = BW0(x, y), w = Math.max(0, Math.min(1, (y - BRIM_Y) / 70));
-      const q = HW(x, y); return [q[0] + (p[0] - q[0]) * w, q[1] + (p[1] - q[1]) * w]; };
+    // back hair: the mass behind the head. It follows the bangs' surface so it never sticks out past
+    // the front hair, and fills in where the face swings away on the near side
+    const BW = HW;
     // hat: seated on the hairline, so it follows the bangs' surface at the brim (a cylinder band)
     const CW = (x, y) => {
       const d = brim(x), up = Math.max(0, Math.min(1, (BRIM_Y - 20 - y) / 70));
@@ -476,15 +502,17 @@ export class DemiDriver {
     for (const side of ['R', 'L']) {
       const m = side === 'R' ? 1 : -1;
       N[`shoulder_${side}`].rot = m * (P['Arm_Rotation_' + side] - ARM_REST) + P.Breathing * m * 0.5;
-      N[`forearm_${side}`].rot = -m * P['Elbow_Bend_' + side] + m * 8;          // the drawing's elbow is bent ~8°
-      N[`wrist_${side}`].rot = m * P['Wrist_Rotation_' + side];
-      // depth tricks (Live2D-style keyform warps): a forearm reaching toward the viewer gets shorter
-      // and a little wider toward the hand, the hand a little bigger; a raised upper arm gets thicker
+      // elbow: the forearm turns about the elbow inside a skinned arm mesh (see armSkin)
+      const fr = -m * P['Elbow_Bend_' + side] + m * 8;            // the drawing's elbow is bent ~8°
       const A = LAYOUT.meta.arms[side], reach = P['Arm_Reach_' + side] || 0;
-      N[`forearm_${side}`].warp = reach > 0.01 ? foreshorten(A.E, A.W, 1 - 0.5 * reach, 1 + 0.14 * reach) : null;
-      N[`wrist_${side}`].at = foreshorten(A.E, A.W, 1 - 0.5 * reach, 1)(...N[`wrist_${side}`].base.at);
       const lift = Math.max(0, Math.min(1, (P['Arm_Rotation_' + side] - 25) / 60));
-      N[`upper_arm_${side}`].warp = lift > 0.01 ? foreshorten(A.P, A.E, 1 - 0.06 * lift, 1 + 0.12 * lift, 0.25) : null;
+      const SK = armSkin(A, fr, reach, lift), E0 = [A.E[0] - A.P[0], A.E[1] - A.P[1]];
+      const fa = N[`forearm_${side}`], ua = N[`upper_arm_${side}`], wr = N[`wrist_${side}`];
+      fa.rot = 0; ua.warp = SK; ua.grid = 16; fa.grid = 16;
+      fa.warp = (x, y) => { const q = SK(x + E0[0], y + E0[1]); return [q[0] - E0[0], q[1] - E0[1]]; };
+      const wq = SK(wr.base.at[0] + E0[0], wr.base.at[1] + E0[1]);
+      wr.at = [wq[0] - E0[0], wq[1] - E0[1]];
+      wr.rot = fr + m * P['Wrist_Rotation_' + side];
       const pose = P['Hand_Pose_' + side];
       const hand = N[`hand_${side}`];
       if (pose === 'hidden' || pose === 'clasped') hand.visible = false;

@@ -107,14 +107,18 @@ root ─ body ─┬─ pelvis ─┬─ thigh_R ─ shin_R ─ boot_R
 - **Mouth**: her own closed smile is used for smiling; the other shapes are the sheet's 19 premade mouths, scaled to her face. `Mouth_Mode` = `modular` switches to cavity, teeth and tongue clipped to a parametric lip shape.
 - **Hands**: `resting` is her own glove. Other poses are swapped sheet sprites anchored at the wrist inside the cuff, so the wrist never jumps. When both hands are `clasped`, the paired sprite is fitted between the two wrists.
 - **Turns (warp deformers)**: head and body turns use the Live2D approach of warping each layer over a curved surface, not sliding flat cut-outs. `rig-runtime.js` `drawWarped` cuts a sprite into a grid of triangles and maps each with its own affine transform, so any node can take a `warp(x, y)` function.
-  - **Head (`Head_X/Y`)**: the face, bangs, back hair and hat are each warped over a sphere. The silhouette stays put while the surface slides along the curve, so the near side widens and the far side compresses.
-    - The bangs use a slightly larger radius than the face, so they move a little more than the face and give parallax.
-    - The back hair turns the other way, except where the hat covers it.
-    - The hat follows the bangs at the brim, so it stays seated and nothing opens up between them.
+  - **Head (`Head_X/Y`)**: each head layer is warped over a sphere about the size of the whole head, centred behind the face.
+    - The face is only the front of that sphere, so its outline and chin sit well inside the radius and travel with the turn. The far cheek pushes out to the head's outline and the near side opens up to show the ear and side hair, as in a real 3/4 view.
+    - The bangs and back hair use a slightly larger sphere than the face, so the hair moves a little more and gives parallax. The back hair follows the same surface, so it never sticks out past the front hair.
+    - The hat follows the bangs at the brim, so it stays seated on the hairline.
     - Eyes, brows, mouth and blush ride the face surface and take its local stretch, so the far eye narrows.
     - `Head_Z` is a rotation with the warp nested inside it, like a rotation deformer holding an XY warp.
-  - **Body (`Body_X`)**: the torso and pelvis are warped over vertical cylinders. The buttons and lapels slide toward the near side, and the shoulders, neck and hips follow the surface.
-- **Arm depth**: `Arm_Reach_*` foreshortens the forearm toward the viewer and widens it a little toward the hand, which also grows slightly. The open-palm, pointing and thumbs-up poses use this instead of swinging the arm flat to the side. A raised upper arm gets thicker, as in Live2D's arm-thickness keyforms.
+  - **Body (`Body_X`)**: the torso and pelvis are warped over vertical cylinders a little wider than the jacket. The front panel, buttons and lapels travel with the turn, and the far side's trim keeps its width instead of piling up against the outline. The shoulders, neck and hips follow the surface.
+- **Arms (skinned)**: each arm is one mesh bent at the elbow, not two rigid cut-outs.
+  - Points blend from the upper-arm transform to the forearm transform across a band around the elbow, so the sleeve bends round with no notch.
+  - `Arm_Reach_*` foreshortens the forearm toward the viewer and widens it a little toward the hand, which also grows slightly.
+  - A raised upper arm gets thicker, as in Live2D's arm-thickness keyforms.
+  - Pose angles are worked out from the joint geometry (see the comment in `demi-behavior.js`). The open palm and presenting gesture keep the elbow low with the forearm raised and the palm up at chest or shoulder height, as in the reference sheet. Thumbs-up and the wave raise the forearm beside the body.
 - **Secondary motion**: hair sways on a damped spring. The sway is a shear (crown fixed, tips moving most) nested inside the head warp, like a physics warp inside the XY warp. The bell ribbon swings on its own spring.
 
 ## Parameters (guide §20)
